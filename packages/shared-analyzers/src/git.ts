@@ -149,7 +149,7 @@ export async function analyzeGitCoChange(
   try {
     const { stdout } = await execFileAsync(
       'git',
-      ['log', `-n`, String(maxCommits), '--name-only', '--format=---COMMIT---'],
+      ['log', `-n`, String(maxCommits), '--name-only', '--format=format:---COMMIT---'],
       { cwd: rootDir, timeout: 10000, maxBuffer: 8 * 1024 * 1024 },
     );
     return {

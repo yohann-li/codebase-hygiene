@@ -154,6 +154,8 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
         rootDir: ctx.resolvedRoot,
         config: ctx.config,
         scope,
+        approvedFiles: scope.length > 0 ? scope : undefined,
+        autoDetectChangedFiles: true,
         baselineMetrics,
       });
       return {

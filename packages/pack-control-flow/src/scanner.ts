@@ -23,6 +23,7 @@ export interface ScanControlFlowOptions {
   adapters: LanguageAdapter[];
   runtimeStatsPath?: string;
   enrichGitBlame?: boolean;
+  enrichCallers?: boolean;
 }
 
 function isInEntryBoundary(filePath: string, boundaries: string[]): boolean {
@@ -81,7 +82,11 @@ export async function scanControlFlowPack(
         },
       };
     }
-    if (!inBoundary && finding.ruleId === 'ts-nullish-fallback-default') {
+    if (
+      !inBoundary &&
+      (finding.ruleId === 'ts-nullish-fallback-default' ||
+        finding.ruleId === 'ts-default-object-param')
+    ) {
       return {
         ...finding,
         evidence: {
@@ -95,6 +100,58 @@ export async function scanControlFlowPack(
     }
     return finding;
   });
+
+  if (options.enrichCallers !== false) {
+    const adapterByLang = new Map(
+      options.adapters.map((a) => [a.language, a]),
+    );
+    const callerCache = new Map<string, Awaited<ReturnType<LanguageAdapter['getSymbolCallers']>>>();
+    let lookups = 0;
+
+    for (const finding of enriched) {
+      if (lookups >= 20) break;
+      const primary = finding.targets[0];
+      if (!primary?.symbol) continue;
+      if (
+        finding.ruleId !== 'ts-nullish-fallback-default' &&
+        finding.ruleId !== 'ts-default-object-param'
+      ) {
+        continue;
+      }
+      if (
+        isInEntryBoundary(
+          primary.filePath,
+          options.config.architecture.entryBoundaries,
+        )
+      ) {
+        continue;
+      }
+
+      const adapter = adapterByLang.get(finding.language as LanguageAdapter['language']);
+      if (!adapter) continue;
+
+      const cacheKey = `${finding.language}:${primary.filePath}:${primary.symbol}`;
+      let callers = callerCache.get(cacheKey);
+      if (!callers) {
+        lookups += 1;
+        try {
+          callers = await adapter.getSymbolCallers(primary.filePath, primary.symbol);
+        } catch {
+          callers = [];
+        }
+        callerCache.set(cacheKey, callers);
+      }
+
+      if (callers.some((c) => c.isEntryBoundary)) {
+        finding.evidence.staticSignals.push('upstream-caller-is-entry-boundary');
+        finding.proposedAction = 'HOIST_TO_BOUNDARY';
+      } else if (callers.length > 0) {
+        finding.evidence.staticSignals.push(
+          `upstream-callers-internal:${callers.length}`,
+        );
+      }
+    }
+  }
 
   if (options.runtimeStatsPath) {
     try {

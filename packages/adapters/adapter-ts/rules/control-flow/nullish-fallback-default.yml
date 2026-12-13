@@ -1,7 +1,7 @@
 id: ts-nullish-fallback-default
 language: typescript
 severity: info
-message: Nullish coalescing fallback expression (trace upstream contract before acting)
+message: Nullish or empty-container fallback expression (trace upstream contract before acting)
 metadata:
   pack: control-flow
   scope: ast-node
@@ -12,4 +12,8 @@ metadata:
   staticSignals:
     - nullish-fallback-expression
 rule:
-  pattern: "$A ?? $B"
+  any:
+    - pattern: "$A ?? $B ?? $C"
+    - pattern: "$OBJ?.$PROP ?? $FALLBACK"
+    - pattern: "$A || []"
+    - pattern: "$A || {}"

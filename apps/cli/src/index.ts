@@ -221,6 +221,8 @@ program
         rootDir,
         config: loaded.config,
         scope: opts.scope,
+        approvedFiles: opts.scope.length > 0 ? opts.scope : undefined,
+        autoDetectChangedFiles: true,
         baselineMetrics,
       });
 

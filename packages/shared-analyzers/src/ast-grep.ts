@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { Lang, parse, type NapiConfig } from '@ast-grep/napi';
+import { Lang, parse, type NapiConfig, type SgNode } from '@ast-grep/napi';
 import { parse as parseYaml } from 'yaml';
 import {
   createFindingId,
@@ -50,6 +50,32 @@ function mapLang(language: string, filePath: string): Lang {
     return Lang.JavaScript;
   }
   return Lang.TypeScript;
+}
+
+function findEnclosingSymbol(node: SgNode): string | undefined {
+  let current: SgNode | null = node.parent();
+  while (current) {
+    const kind = String(current.kind());
+    if (kind === 'function_declaration' || kind === 'method_definition') {
+      const nameNode = current
+        .children()
+        .find((c) => c.kind() === 'identifier' || c.kind() === 'property_identifier');
+      const text = nameNode?.text().trim();
+      if (text) return text;
+    }
+    if (kind === 'arrow_function' || kind === 'function_expression') {
+      const parent = current.parent();
+      if (parent && String(parent.kind()) === 'variable_declarator') {
+        const nameNode = parent
+          .children()
+          .find((c) => c.kind() === 'identifier' || c.kind() === 'property_identifier');
+        const text = nameNode?.text().trim();
+        if (text) return text;
+      }
+    }
+    current = current.parent();
+  }
+  return undefined;
 }
 
 export function loadAstGrepRules(rulesDir: string): AstGrepRuleFile[] {
@@ -170,6 +196,7 @@ export function runAstGrepRules(options: RunAstGrepOptions): {
           const range = match.range();
           const startLine = range.start.line + 1;
           const endLine = range.end.line + 1;
+          const symbol = findEnclosingSymbol(match);
           const snippet = match.text().split(/\r?\n/)[0]?.trim().slice(0, 140) ?? '';
           const id = createFindingId([
             options.pack,
@@ -190,6 +217,7 @@ export function runAstGrepRules(options: RunAstGrepOptions): {
                 filePath: relPath,
                 startLine,
                 endLine,
+                ...(symbol ? { symbol } : {}),
               },
             ],
             evidence: {

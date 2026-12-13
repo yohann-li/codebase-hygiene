@@ -1,4 +1,4 @@
-import { exec } from 'node:child_process';
+import { exec, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
   normalizeToPosixPath,
@@ -6,6 +6,7 @@ import {
 } from '@hygiene/core';
 
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export interface HygieneMetrics {
   findingsCount: number;
@@ -34,7 +35,41 @@ export interface VerifyOptions {
   currentMetrics?: HygieneMetrics;
   changedFiles?: string[];
   approvedFiles?: string[];
+  autoDetectChangedFiles?: boolean;
   skipCommands?: boolean;
+}
+
+export async function detectGitChangedFiles(rootDir: string): Promise<string[]> {
+  const files = new Set<string>();
+  try {
+    const { stdout: diffOut } = await execFileAsync(
+      'git',
+      ['diff', '--name-only', 'HEAD'],
+      { cwd: rootDir, timeout: 5000, maxBuffer: 4 * 1024 * 1024 },
+    );
+    for (const line of diffOut.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed) files.add(normalizeToPosixPath(trimmed));
+    }
+  } catch {
+    return [];
+  }
+
+  try {
+    const { stdout: untrackedOut } = await execFileAsync(
+      'git',
+      ['ls-files', '--others', '--exclude-standard'],
+      { cwd: rootDir, timeout: 5000, maxBuffer: 4 * 1024 * 1024 },
+    );
+    for (const line of untrackedOut.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed) files.add(normalizeToPosixPath(trimmed));
+    }
+  } catch {
+    // Ignore untracked check failure if HEAD diff succeeded
+  }
+
+  return Array.from(files).sort();
 }
 
 export interface VerificationResult {
@@ -80,7 +115,13 @@ export async function verifyChanges(
   const reasons: string[] = [];
   const checks: CheckResult[] = [];
 
-  const normalizedChanged = (options.changedFiles ?? []).map(normalizeToPosixPath);
+  const rawChanged =
+    options.changedFiles !== undefined
+      ? options.changedFiles
+      : options.autoDetectChangedFiles
+        ? await detectGitChangedFiles(options.rootDir)
+        : [];
+  const normalizedChanged = rawChanged.map(normalizeToPosixPath);
   const normalizedApproved = options.approvedFiles?.map(normalizeToPosixPath);
 
   if (normalizedChanged.length > options.config.guardrails.maxFilesPerPr) {

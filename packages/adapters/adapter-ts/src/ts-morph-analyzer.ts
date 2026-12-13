@@ -150,7 +150,13 @@ function getTopLevelSymbolNames(sourceFile: SourceFile): Array<{ name: string; n
   }
   for (const stmt of sourceFile.getVariableStatements()) {
     for (const decl of stmt.getDeclarations()) {
-      items.push({ name: decl.getName(), node: decl });
+      const init = decl.getInitializer();
+      if (
+        init &&
+        (Node.isArrowFunction(init) || Node.isFunctionExpression(init))
+      ) {
+        items.push({ name: decl.getName(), node: decl });
+      }
     }
   }
   return items;
@@ -343,8 +349,11 @@ export async function applyTsDeterministicFix(
   const renameCandidates = findings.filter(
     (f) => f.autofixable && f.proposedAction === 'RENAME_TO_DOMAIN' && f.targets.length >= 2,
   );
+  const deleteCandidates = findings.filter(
+    (f) => f.autofixable && f.proposedAction === 'DELETE' && Boolean(f.targets[0]?.symbol),
+  );
 
-  if (renameCandidates.length > 0) {
+  if (renameCandidates.length > 0 || deleteCandidates.length > 0) {
     const allFiles = collectTargetFiles(resolvedRoot, [], TS_EXTENSIONS);
     const project = createTsProject(resolvedRoot, allFiles);
 
@@ -369,6 +378,54 @@ export async function applyTsDeterministicFix(
       appliedIds.push(finding.id);
       modifiedFiles.add(fromTarget.filePath);
       modifiedFiles.add(toTarget.filePath);
+    }
+
+    for (const finding of deleteCandidates) {
+      const target = finding.targets[0];
+      if (!target?.symbol) {
+        skippedIds.push(finding.id);
+        continue;
+      }
+
+      const absFile = path.resolve(resolvedRoot, target.filePath);
+      const sf = project.getSourceFile(absFile);
+      if (!sf) {
+        skippedIds.push(finding.id);
+        notes.push(`Source file not found for ${finding.id}: ${target.filePath}`);
+        continue;
+      }
+
+      const decl = findNamedDeclarationNode(sf, target.symbol);
+      if (!decl) {
+        skippedIds.push(finding.id);
+        notes.push(`Symbol "${target.symbol}" not found in ${target.filePath} for ${finding.id}`);
+        continue;
+      }
+
+      if (
+        Node.isFunctionDeclaration(decl) ||
+        Node.isClassDeclaration(decl) ||
+        Node.isInterfaceDeclaration(decl) ||
+        Node.isTypeAliasDeclaration(decl) ||
+        Node.isEnumDeclaration(decl)
+      ) {
+        decl.remove();
+      } else if (Node.isVariableDeclaration(decl)) {
+        const stmt = decl.getVariableStatement();
+        if (stmt && stmt.getDeclarations().length === 1) {
+          stmt.remove();
+        } else {
+          decl.remove();
+        }
+      } else {
+        skippedIds.push(finding.id);
+        notes.push(`Unsupported declaration kind for deterministic DELETE on ${target.symbol}`);
+        continue;
+      }
+
+      sf.fixUnusedIdentifiers();
+      appliedIds.push(finding.id);
+      modifiedFiles.add(target.filePath);
     }
 
     if (appliedIds.length > 0) {

@@ -64,7 +64,7 @@ export async function runTypescriptEslintCheck(
   }
 }
 
-function parseEslintJson(
+export function parseEslintJson(
   rootDir: string,
   jsonText: string,
 ): Finding<ControlFlowAction>[] {
@@ -143,7 +143,7 @@ export async function runKnipCheck(
   }
 }
 
-function parseKnipJson(jsonText: string): Finding<StructureAction>[] {
+export function parseKnipJson(jsonText: string): Finding<StructureAction>[] {
   const findings: Finding<StructureAction>[] = [];
   const parsed = JSON.parse(jsonText) as {
     files?: string[];
@@ -220,7 +220,7 @@ export async function runDependencyCruiserCheck(
   }
 }
 
-function parseDepcruiseJson(jsonText: string): Finding<StructureAction>[] {
+export function parseDepcruiseJson(jsonText: string): Finding<StructureAction>[] {
   const findings: Finding<StructureAction>[] = [];
   const parsed = JSON.parse(jsonText) as {
     summary?: {
