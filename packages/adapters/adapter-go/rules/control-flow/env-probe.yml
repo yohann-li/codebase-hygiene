@@ -1,0 +1,16 @@
+id: go-env-probe
+language: go
+severity: info
+message: Environment variable probe outside entry boundary
+metadata:
+  pack: control-flow
+  scope: ast-node
+  proposedAction: HOIST_TO_BOUNDARY
+  tier: B
+  confidence: medium
+  autofixable: false
+  staticSignals:
+    - env-or-runtime-probe
+rule:
+  kind: call_expression
+  regex: "^os\\.(Getenv|LookupEnv)\\("

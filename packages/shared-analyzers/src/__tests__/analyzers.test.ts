@@ -329,4 +329,94 @@ rule:
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('runs ast-grep YAML rules on Python and Go files via @ast-grep/cli', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-sg-multilang-'));
+    try {
+      const pyRulesDir = path.join(tmpDir, 'rules-py');
+      const goRulesDir = path.join(tmpDir, 'rules-go');
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(pyRulesDir, { recursive: true });
+      fs.mkdirSync(goRulesDir, { recursive: true });
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(pyRulesDir, 'or-fallback.yml'),
+        `id: py-or-fallback
+language: python
+severity: warning
+message: Truthiness fallback
+metadata:
+  pack: control-flow
+  proposedAction: OBSERVE_FIRST
+  tier: B
+rule:
+  pattern: "$A or []"
+`,
+        'utf8',
+      );
+
+      fs.writeFileSync(
+        path.join(goRulesDir, 'env-probe.yml'),
+        `id: go-env
+language: go
+severity: info
+message: Env probe
+metadata:
+  pack: control-flow
+  proposedAction: HOIST_TO_BOUNDARY
+  tier: B
+rule:
+  kind: call_expression
+  regex: "^os\\\\.Getenv\\\\("
+`,
+        'utf8',
+      );
+
+      fs.writeFileSync(
+        path.join(srcDir, 'service.py'),
+        `def load_items(items):\n    return items or []\n`,
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'service.go'),
+        `package service\nimport "os"\nfunc Mode() string {\n\treturn os.Getenv("MODE")\n}\n`,
+        'utf8',
+      );
+
+      const pyRes = runAstGrepRules({
+        rootDir: tmpDir,
+        paths: ['src'],
+        rulesDir: pyRulesDir,
+        pack: 'control-flow',
+        extensions: ['.py'],
+        languageName: 'python',
+      });
+      expect(pyRes.warnings).toEqual([]);
+      expect(pyRes.findings).toHaveLength(1);
+      expect(pyRes.findings[0]).toMatchObject({
+        language: 'python',
+        ruleId: 'py-or-fallback',
+        targets: [{ filePath: 'src/service.py', startLine: 2, symbol: 'load_items' }],
+      });
+
+      const goRes = runAstGrepRules({
+        rootDir: tmpDir,
+        paths: ['src'],
+        rulesDir: goRulesDir,
+        pack: 'control-flow',
+        extensions: ['.go'],
+        languageName: 'go',
+      });
+      expect(goRes.warnings).toEqual([]);
+      expect(goRes.findings).toHaveLength(1);
+      expect(goRes.findings[0]).toMatchObject({
+        language: 'go',
+        ruleId: 'go-env',
+        targets: [{ filePath: 'src/service.go', startLine: 4, symbol: 'Mode' }],
+      });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

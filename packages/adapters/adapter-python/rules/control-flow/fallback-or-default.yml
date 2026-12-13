@@ -1,0 +1,21 @@
+id: py-fallback-or-default
+language: python
+severity: warning
+message: Truthiness fallback 'or' default may mask missing upstream contract
+metadata:
+  pack: control-flow
+  scope: ast-node
+  proposedAction: OBSERVE_FIRST
+  tier: B
+  confidence: medium
+  autofixable: false
+  staticSignals:
+    - fallback-default
+    - python-or-fallback
+rule:
+  any:
+    - pattern: "$A or []"
+    - pattern: "$A or {}"
+    - pattern: "$A or \"\""
+    - pattern: "$A or ''"
+    - pattern: "$A or 0"

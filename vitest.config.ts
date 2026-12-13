@@ -10,6 +10,8 @@ export default defineConfig({
       '@hygiene/core': path.join(rootDir, 'packages/core/src/index.ts'),
       '@hygiene/shared-analyzers': path.join(rootDir, 'packages/shared-analyzers/src/index.ts'),
       '@hygiene/adapter-ts': path.join(rootDir, 'packages/adapters/adapter-ts/src/index.ts'),
+      '@hygiene/adapter-python': path.join(rootDir, 'packages/adapters/adapter-python/src/index.ts'),
+      '@hygiene/adapter-go': path.join(rootDir, 'packages/adapters/adapter-go/src/index.ts'),
       '@hygiene/pack-control-flow': path.join(rootDir, 'packages/pack-control-flow/src/index.ts'),
       '@hygiene/pack-structure': path.join(rootDir, 'packages/pack-structure/src/index.ts'),
       '@hygiene/verifier': path.join(rootDir, 'packages/verifier/src/index.ts'),

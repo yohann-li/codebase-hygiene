@@ -1,0 +1,16 @@
+id: py-deep-relative-import
+language: python
+severity: warning
+message: Deep cross-module relative import penetrating package boundaries
+metadata:
+  pack: structure
+  scope: file
+  proposedAction: ENCAPSULATE_BOUNDARY
+  tier: B
+  confidence: medium
+  autofixable: false
+  staticSignals:
+    - deep-relative-import
+rule:
+  kind: import_from_statement
+  regex: "^from\\s+\\.\\.\\."

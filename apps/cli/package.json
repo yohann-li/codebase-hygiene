@@ -19,6 +19,8 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@hygiene/adapter-go": "workspace:*",
+    "@hygiene/adapter-python": "workspace:*",
     "@hygiene/adapter-ts": "workspace:*",
     "@hygiene/agent-runtime": "workspace:*",
     "@hygiene/core": "workspace:*",

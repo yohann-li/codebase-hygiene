@@ -1,0 +1,17 @@
+id: go-ignored-error-assign
+language: go
+severity: warning
+message: Ignored error return value assigned to blank identifier
+metadata:
+  pack: control-flow
+  scope: ast-node
+  proposedAction: PROPAGATE_ERROR
+  tier: B
+  confidence: medium
+  autofixable: false
+  staticSignals:
+    - ignored-error-return
+rule:
+  any:
+    - pattern: "_ = $CALL($$$)"
+    - pattern: "_, _ = $CALL($$$)"

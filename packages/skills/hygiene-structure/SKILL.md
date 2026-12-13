@@ -95,7 +95,7 @@ Before moving, splitting, or merging any file, confirm every item below:
 
 ## Progressive References
 
-Load `references/directions-and-actions.md` when reviewing detailed criteria for the 5 structure directions, 6 action tags, or anti-file-itis thresholds.
+Load `references/directions-and-actions.md` when reviewing detailed criteria for the 5 structure directions, 6 action tags, or anti-file-itis thresholds, and `references/examples-multilang.md` for Python and Go boundary/split examples.
 
 ## Post-Edit Verification Reminder
 

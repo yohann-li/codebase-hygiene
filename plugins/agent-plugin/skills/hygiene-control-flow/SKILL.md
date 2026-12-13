@@ -98,4 +98,6 @@ Before applying any code modification, confirm every item below:
 Load these reference files only when needed for edge cases or multi-language examples:
 - Detailed 5 directions, 9 action tags, and decision tree: `references/directions-and-actions.md`
 - TypeScript before/after refactoring patterns: `references/examples-typescript.md`
+- Python before/after refactoring patterns: `references/examples-python.md`
+- Go before/after refactoring patterns: `references/examples-go.md`
 - Keep core `SKILL.md` concise; consult references only when ambiguity remains after tracing callers.

@@ -1,0 +1,16 @@
+id: py-mutable-default-param
+language: python
+severity: warning
+message: Mutable or empty default parameter may mask missing caller contract or share state
+metadata:
+  pack: control-flow
+  scope: ast-node
+  proposedAction: OBSERVE_FIRST
+  tier: B
+  confidence: medium
+  autofixable: false
+  staticSignals:
+    - default-mutable-or-object-param
+rule:
+  kind: default_parameter
+  regex: "=\\s*(\\{\\}|\\[\\])\\s*$"

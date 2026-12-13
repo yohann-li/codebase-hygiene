@@ -12,6 +12,8 @@ import {
   type PackType,
   type ScanReport,
 } from '@hygiene/core';
+import { createGoAdapter } from '@hygiene/adapter-go';
+import { createPythonAdapter } from '@hygiene/adapter-python';
 import { createTypeScriptAdapter } from '@hygiene/adapter-ts';
 import { scanControlFlowPack } from '@hygiene/pack-control-flow';
 import { scanStructurePack } from '@hygiene/pack-structure';
@@ -53,6 +55,18 @@ function buildRegistry(
   const registry = new AdapterRegistry();
   registry.register(
     createTypeScriptAdapter({
+      rootDir,
+      entryBoundaries,
+    }),
+  );
+  registry.register(
+    createPythonAdapter({
+      rootDir,
+      entryBoundaries,
+    }),
+  );
+  registry.register(
+    createGoAdapter({
       rootDir,
       entryBoundaries,
     }),
@@ -258,10 +272,11 @@ program
       rootDir,
       loaded.config.architecture.entryBoundaries,
     );
+    const { active } = registry.resolveForLanguages(loaded.config.languages);
     const findings = loadFindingsFile(path.resolve(rootDir, opts.findings));
     const patches = [];
 
-    for (const adapter of registry.list()) {
+    for (const adapter of active) {
       const generated = await adapter.generateLockRulesPatch(findings, rootDir);
       patches.push(...generated);
     }

@@ -92,7 +92,11 @@ export async function scanControlFlowPack(
       primary.filePath,
       options.config.architecture.entryBoundaries,
     );
-    if (inBoundary && finding.ruleId === 'ts-env-version-probe') {
+    if (
+      inBoundary &&
+      (finding.ruleId === 'ts-env-version-probe' ||
+        finding.evidence.staticSignals.includes('env-or-runtime-probe'))
+    ) {
       return {
         ...finding,
         tier: 'C' as const,
@@ -106,7 +110,9 @@ export async function scanControlFlowPack(
     if (
       !inBoundary &&
       (finding.ruleId === 'ts-nullish-fallback-default' ||
-        finding.ruleId === 'ts-default-object-param')
+        finding.ruleId === 'ts-default-object-param' ||
+        finding.evidence.staticSignals.includes('fallback-default') ||
+        finding.evidence.staticSignals.includes('default-mutable-or-object-param'))
     ) {
       return {
         ...finding,
@@ -135,7 +141,9 @@ export async function scanControlFlowPack(
       if (!primary?.symbol) continue;
       if (
         finding.ruleId !== 'ts-nullish-fallback-default' &&
-        finding.ruleId !== 'ts-default-object-param'
+        finding.ruleId !== 'ts-default-object-param' &&
+        !finding.evidence.staticSignals.includes('fallback-default') &&
+        !finding.evidence.staticSignals.includes('default-mutable-or-object-param')
       ) {
         continue;
       }

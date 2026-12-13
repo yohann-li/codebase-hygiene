@@ -117,4 +117,93 @@ export function e() { return 5; }
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('routes multi-language Python and Go scans and lock-rules over InMemoryTransport', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-mcp-polyglot-'));
+    const srcDir = path.join(tmpDir, 'src');
+    fs.mkdirSync(srcDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(tmpDir, 'hygiene.config.json'),
+      JSON.stringify({
+        languages: ['python', 'go'],
+        verification: {
+          typecheckCmd: 'node -e "process.exit(0)"',
+          testCmd: 'node -e "process.exit(0)"',
+        },
+      }),
+      'utf8',
+    );
+
+    fs.writeFileSync(
+      path.join(srcDir, 'billing.py'),
+      `def run_job(items):\n    try:\n        return items or []\n    except Exception:\n        pass\n`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(srcDir, 'utils.py'),
+      `def a1():\n    return 1\ndef a2():\n    return 2\ndef b1():\n    return 3\ndef b2():\n    return 4\ndef c1():\n    return 5\ndef c2():\n    return 6\n`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(srcDir, 'svc.go'),
+      `package src\nfunc Run(err error) {\n\tif err != nil {}\n}\n`,
+      'utf8',
+    );
+
+    const { server } = createHygieneMcpServer(tmpDir);
+    const client = new Client({ name: 'test-polyglot-client', version: '0.1.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+
+    try {
+      await Promise.all([
+        server.connect(serverTransport),
+        client.connect(clientTransport),
+      ]);
+
+      const cfRes = await client.callTool({
+        name: 'hygiene_scan_control_flow',
+        arguments: { paths: ['src'], rootDir: tmpDir },
+      });
+      const cfText = (cfRes.content as Array<{ type: string; text: string }>)[0]!.text;
+      const cfReport = JSON.parse(cfText) as {
+        findings: Array<{ language: string; ruleId: string }>;
+      };
+      expect(cfReport.findings.some((f) => f.language === 'python' && f.ruleId === 'py-silent-except')).toBe(true);
+      expect(cfReport.findings.some((f) => f.language === 'go' && f.ruleId === 'go-empty-err-check')).toBe(true);
+
+      const strRes = await client.callTool({
+        name: 'hygiene_scan_structure',
+        arguments: { paths: ['src'], rootDir: tmpDir },
+      });
+      const strText = (strRes.content as Array<{ type: string; text: string }>)[0]!.text;
+      const strReport = JSON.parse(strText) as {
+        findings: Array<{ language: string; proposedAction?: string }>;
+      };
+      expect(
+        strReport.findings.some(
+          (f) => f.language === 'python' && f.proposedAction === 'DISSOLVE_DUMPING_GROUND',
+        ),
+      ).toBe(true);
+
+      const lockRes = await client.callTool({
+        name: 'hygiene_lock_rules',
+        arguments: {
+          acceptedFindings: cfReport.findings,
+          apply: false,
+          rootDir: tmpDir,
+        },
+      });
+      const lockText = (lockRes.content as Array<{ type: string; text: string }>)[0]!.text;
+      const lockPayload = JSON.parse(lockText) as {
+        patches: Array<{ tool: string; targetFile: string }>;
+      };
+      expect(lockPayload.patches.some((p) => p.tool === 'ruff')).toBe(true);
+      expect(lockPayload.patches.some((p) => p.tool === 'golangci-lint')).toBe(true);
+    } finally {
+      await client.close();
+      await server.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

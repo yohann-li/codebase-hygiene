@@ -22,7 +22,7 @@ export interface AxisCluster {
 }
 
 function normalizeAxisExpression(raw: string): string | undefined {
-  const cleaned = raw.trim().replace(/\s+/g, '');
+  const cleaned = raw.trim().replace(/^\*+/, '').replace(/\s+/g, '');
   if (!cleaned || cleaned.length > 64) return undefined;
   // Normalize expressions like `order.channel`, `user.role`, `paymentType`
   const parts = cleaned.split('.');
@@ -42,18 +42,21 @@ export function extractAxisOccurrencesFromSource(
     const lineText = lines[idx]!;
     const lineNum = idx + 1;
 
-    // Match switch (expr)
-    const switchMatch = lineText.match(/\bswitch\s*\(\s*([^)]+)\s*\)/);
-    if (switchMatch?.[1]) {
-      const axis = normalizeAxisExpression(switchMatch[1]);
+    // Match TS switch (expr), Go switch expr {, Python match expr:
+    const switchMatch = lineText.match(
+      /\bswitch\s*(?:\(\s*([^)]+)\s*\)|(\*?[a-zA-Z_][a-zA-Z0-9_.]*)\s*\{)|\bmatch\s+([a-zA-Z_][a-zA-Z0-9_.]*)\s*:/,
+    );
+    const rawSwitchExpr = switchMatch?.[1] ?? switchMatch?.[2] ?? switchMatch?.[3];
+    if (rawSwitchExpr) {
+      const axis = normalizeAxisExpression(rawSwitchExpr);
       if (axis) {
         results.push({ axis, filePath: relFilePath, line: lineNum, kind: 'switch' });
       }
     }
 
-    // Match if (expr === 'CONST' || expr === 'CONST2') or else if (expr === 'CONST')
+    // Match TS if/else if (expr === '...'), Go if expr == "...", Python if/elif expr == '...'
     const eqChainMatch = lineText.match(
-      /\b(?:else\s+)?if\s*\(\s*([a-zA-Z_$][a-zA-Z0-9_$.]*)\s*===\s*['"`][^'"`]+['"`]/,
+      /\b(?:else\s+if|elif|if)\s*\(?\s*([a-zA-Z_$][a-zA-Z0-9_$.]*)\s*={2,3}\s*['"`][^'"`]+['"`]/,
     );
     if (eqChainMatch?.[1]) {
       const axis = normalizeAxisExpression(eqChainMatch[1]);
@@ -303,9 +306,9 @@ export function detectModelAsDataCandidates(
 ): Finding<ControlFlowAction>[] {
   const resolvedRoot = path.resolve(rootDir);
   const findings: Finding<ControlFlowAction>[] = [];
-  const switchHeaderRe = /\bswitch\s*\(/g;
-  const ifHeaderRe = /\b(?:else\s+)?if\s*\(/g;
-  const boolFlagRe = /\b(?:is|has|can|should)[A-Z][A-Za-z0-9_]*\b/g;
+  const switchHeaderRe = /\bswitch\s*(?:\(|(\*?[a-zA-Z_][a-zA-Z0-9_.]*)\s*\{)/g;
+  const ifHeaderRe = /\b(?:else\s+if|elif|if)\s*(?:\(([^)]+)\)|([^:\n]+):|\s*([^{\n]+)\s*\{)/g;
+  const boolFlagRe = /\b(?:is|has|can|should)(?:[A-Z][A-Za-z0-9_]*|_[a-z0-9_]+)\b/g;
 
   for (const absFile of absFiles) {
     let source: string;
@@ -320,19 +323,29 @@ export function detectModelAsDataCandidates(
     switchHeaderRe.lastIndex = 0;
     let swMatch: RegExpExecArray | null;
     while ((swMatch = switchHeaderRe.exec(source)) !== null) {
-      const openParen = source.indexOf('(', swMatch.index);
-      const closeParen = findMatchingDelimiter(source, openParen, '(', ')');
-      if (closeParen === -1) continue;
+      let rawAxis: string;
+      let braceStart: number;
 
-      const rawAxis = source.slice(openParen + 1, closeParen);
+      if (swMatch[1]) {
+        // Go `switch expr {`
+        rawAxis = swMatch[1];
+        braceStart = source.indexOf('{', swMatch.index);
+      } else {
+        // TS/JS `switch (expr) {`
+        const openParen = source.indexOf('(', swMatch.index);
+        const closeParen = findMatchingDelimiter(source, openParen, '(', ')');
+        if (closeParen === -1) continue;
+
+        rawAxis = source.slice(openParen + 1, closeParen);
+        braceStart = closeParen + 1;
+        while (braceStart < source.length && /\s/.test(source[braceStart]!)) {
+          braceStart += 1;
+        }
+        if (source[braceStart] !== '{') continue;
+      }
+
       const axis = normalizeAxisExpression(rawAxis);
       if (!axis) continue;
-
-      let braceStart = closeParen + 1;
-      while (braceStart < source.length && /\s/.test(source[braceStart]!)) {
-        braceStart += 1;
-      }
-      if (source[braceStart] !== '{') continue;
 
       const braceEnd = findMatchingDelimiter(source, braceStart, '{', '}');
       if (braceEnd === -1) continue;
@@ -373,12 +386,19 @@ export function detectModelAsDataCandidates(
     ifHeaderRe.lastIndex = 0;
     let ifMatch: RegExpExecArray | null;
     while ((ifMatch = ifHeaderRe.exec(source)) !== null) {
-      const openParen = source.indexOf('(', ifMatch.index);
-      const closeParen = findMatchingDelimiter(source, openParen, '(', ')');
-      if (closeParen === -1) continue;
-
-      const cond = source.slice(openParen + 1, closeParen);
-      if (!/&&|\|\|/.test(cond)) continue;
+      let cond: string;
+      const openParenIdx = source.indexOf('(', ifMatch.index);
+      if (
+        openParenIdx !== -1 &&
+        source.slice(ifMatch.index, openParenIdx).match(/^(?:else\s+if|elif|if)\s*$/)
+      ) {
+        const closeParen = findMatchingDelimiter(source, openParenIdx, '(', ')');
+        if (closeParen === -1) continue;
+        cond = source.slice(openParenIdx + 1, closeParen);
+      } else {
+        cond = (ifMatch[1] ?? ifMatch[2] ?? ifMatch[3] ?? '').trim();
+      }
+      if (!/\b(?:and|or)\b|&&|\|\|/.test(cond)) continue;
 
       const matchedFlags = Array.from(new Set(cond.match(boolFlagRe) ?? []));
       if (matchedFlags.length < 3) continue;

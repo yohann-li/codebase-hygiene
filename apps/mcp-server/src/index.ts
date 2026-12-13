@@ -11,6 +11,8 @@ import {
   loadHygieneConfig,
   type Finding,
 } from '@hygiene/core';
+import { createGoAdapter } from '@hygiene/adapter-go';
+import { createPythonAdapter } from '@hygiene/adapter-python';
 import { createTypeScriptAdapter } from '@hygiene/adapter-ts';
 import { scanControlFlowPack } from '@hygiene/pack-control-flow';
 import { scanStructurePack } from '@hygiene/pack-structure';
@@ -41,6 +43,18 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
     const registry = new AdapterRegistry();
     registry.register(
       createTypeScriptAdapter({
+        rootDir: resolvedRoot,
+        entryBoundaries: loaded.config.architecture.entryBoundaries,
+      }),
+    );
+    registry.register(
+      createPythonAdapter({
+        rootDir: resolvedRoot,
+        entryBoundaries: loaded.config.architecture.entryBoundaries,
+      }),
+    );
+    registry.register(
+      createGoAdapter({
         rootDir: resolvedRoot,
         entryBoundaries: loaded.config.architecture.entryBoundaries,
       }),
