@@ -36,7 +36,7 @@ export interface LanguageAdapter {
 
   getSymbolCallers(filePath: string, symbol: string): Promise<CallerSlice[]>;
 
-  applyDeterministicFix(findings: Finding[]): Promise<ApplyResult>;
+  applyDeterministicFix(findings: Finding[], rootDir?: string): Promise<ApplyResult>;
 
   generateLockRulesPatch(acceptedFindings: Finding[]): Promise<RulePatch[]>;
 }

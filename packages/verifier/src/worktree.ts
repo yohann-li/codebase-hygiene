@@ -13,11 +13,13 @@ export interface WorktreeSandbox {
 
 export async function createWorktreeSandbox(
   rootDir: string,
-  label = `hygiene-${Date.now()}`,
+  labelPrefix = 'hygiene',
 ): Promise<WorktreeSandbox> {
   const resolvedRoot = path.resolve(rootDir);
   const worktreesBase = path.join(resolvedRoot, '.hygiene-worktrees');
   fs.mkdirSync(worktreesBase, { recursive: true });
+  const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const label = `${labelPrefix}-${uniqueSuffix}`;
   const worktreePath = path.join(worktreesBase, label);
 
   await execFileAsync(
@@ -33,6 +35,26 @@ export async function createWorktreeSandbox(
   };
 }
 
+export async function exportWorktreeDiff(
+  sandbox: WorktreeSandbox,
+): Promise<string> {
+  try {
+    await execFileAsync('git', ['add', '-N', '.'], {
+      cwd: sandbox.worktreePath,
+      timeout: 10000,
+    });
+  } catch {
+    // Ignore if nothing to intent-to-add
+  }
+
+  const { stdout } = await execFileAsync('git', ['diff', 'HEAD'], {
+    cwd: sandbox.worktreePath,
+    timeout: 15000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  return stdout;
+}
+
 export async function cleanupWorktreeSandbox(
   sandbox: WorktreeSandbox,
 ): Promise<void> {
@@ -44,5 +66,13 @@ export async function cleanupWorktreeSandbox(
     );
   } catch {
     fs.rmSync(sandbox.worktreePath, { recursive: true, force: true });
+    try {
+      await execFileAsync('git', ['worktree', 'prune'], {
+        cwd: sandbox.rootDir,
+        timeout: 10000,
+      });
+    } catch {
+      // Ignore prune error
+    }
   }
 }

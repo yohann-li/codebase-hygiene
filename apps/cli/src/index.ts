@@ -280,14 +280,20 @@ program
   .command('run')
   .description('Run Mode A 7-stage acpx automated governance pipeline')
   .option('--pack <pack>', 'Pack to run: control-flow | structure', 'control-flow')
+  .option('--paths <paths...>', 'Target paths relative to cwd', [])
   .option('--dry-run', 'Run scan and arbitration only without invoking acpx', false)
   .option('--agent <agent>', 'acpx backend: claude | codex | gemini', 'claude')
+  .option('--approve-ids <ids>', 'Comma-separated finding IDs approved for execution')
+  .option('--approve-tier-a', 'Automatically approve all Tier A findings without read-only LLM audit', false)
   .option('--cwd <dir>', 'Target repository root directory', process.cwd())
   .action(
     async (opts: {
       pack: string;
+      paths: string[];
       dryRun: boolean;
       agent: string;
+      approveIds?: string;
+      approveTierA: boolean;
       cwd: string;
     }) => {
       const rootDir = path.resolve(opts.cwd);
@@ -305,13 +311,29 @@ program
       );
       const { active } = registry.resolveForLanguages(loaded.config.languages);
 
+      const approvedFindingIds = opts.approveIds
+        ? opts.approveIds
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined;
+
+      const selectApprovedIds =
+        !approvedFindingIds && opts.approveTierA
+          ? async (report: ScanReport) =>
+              report.findings.filter((f) => f.tier === 'A').map((f) => f.id)
+          : undefined;
+
       const result = await runAutomatedPipeline({
         rootDir,
         pack,
+        paths: opts.paths,
         config: loaded.config,
         adapters: active,
         agent: opts.agent as AgentBackend,
         dryRun: opts.dryRun,
+        approvedFindingIds,
+        selectApprovedIds,
       });
 
       console.log(JSON.stringify(result, null, 2));

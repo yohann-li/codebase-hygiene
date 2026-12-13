@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { exec } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -9,7 +9,23 @@ import {
   type StructureAction,
 } from '@hygiene/core';
 
-const execFileAsync = promisify(execFile);
+const execAsync = promisify(exec);
+
+function resolveLocalLsLintBin(rootDir: string): string | undefined {
+  const candidates =
+    process.platform === 'win32' ? ['ls-lint.cmd', 'ls-lint'] : ['ls-lint'];
+  let current = path.resolve(rootDir);
+  for (let depth = 0; depth < 6; depth++) {
+    for (const candidate of candidates) {
+      const fullPath = path.join(current, 'node_modules', '.bin', candidate);
+      if (fs.existsSync(fullPath)) return fullPath;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return undefined;
+}
 
 export interface LsLintResult {
   findings: Finding<StructureAction>[];
@@ -48,11 +64,18 @@ export async function runLsLint(rootDir: string): Promise<LsLintResult> {
     };
   }
 
+  const binPath = resolveLocalLsLintBin(resolvedRoot);
+  if (!binPath) {
+    return {
+      findings: [],
+      warnings: ['ls-lint binary not installed in target repo; directory naming check skipped.'],
+    };
+  }
+
   try {
-    await execFileAsync('npx', ['--no-install', 'ls-lint'], {
+    await execAsync(`"${binPath.replace(/"/g, '\\"')}"`, {
       cwd: resolvedRoot,
       timeout: 15000,
-      shell: process.platform === 'win32',
     });
     return { findings: [], warnings: [] };
   } catch (error) {

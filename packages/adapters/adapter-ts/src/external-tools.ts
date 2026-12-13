@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { exec } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -10,7 +10,31 @@ import {
   type StructureAction,
 } from '@hygiene/core';
 
-const execFileAsync = promisify(execFile);
+const execAsync = promisify(exec);
+
+function resolveLocalBin(rootDir: string, binName: string): string | undefined {
+  const candidates =
+    process.platform === 'win32'
+      ? [`${binName}.cmd`, binName]
+      : [binName];
+  let current = path.resolve(rootDir);
+  for (let depth = 0; depth < 6; depth++) {
+    for (const candidate of candidates) {
+      const fullPath = path.join(current, 'node_modules', '.bin', candidate);
+      if (fs.existsSync(fullPath)) {
+        return fullPath;
+      }
+    }
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return undefined;
+}
+
+function quoteArg(arg: string): string {
+  return `"${arg.replace(/"/g, '\\"')}"`;
+}
 
 export interface ExternalToolResult<TAction extends string = string> {
   findings: Finding<TAction>[];
@@ -38,13 +62,24 @@ export async function runTypescriptEslintCheck(
     };
   }
 
+  const binPath = resolveLocalBin(resolvedRoot, 'eslint');
+  if (!binPath) {
+    return {
+      findings: [],
+      warnings: ['ESLint binary not installed in target repo; skipped @typescript-eslint/no-unnecessary-condition check.'],
+    };
+  }
+
   const targetArgs = paths.length > 0 ? paths : ['.'];
   try {
-    const { stdout } = await execFileAsync(
-      'npx',
-      ['--no-install', 'eslint', '--format', 'json', ...targetArgs],
-      { cwd: resolvedRoot, timeout: 25000, shell: process.platform === 'win32', maxBuffer: 8 * 1024 * 1024 },
-    );
+    const command = [binPath, '--format', 'json', ...targetArgs]
+      .map(quoteArg)
+      .join(' ');
+    const { stdout } = await execAsync(command, {
+      cwd: resolvedRoot,
+      timeout: 25000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
     return {
       findings: parseEslintJson(resolvedRoot, stdout),
       warnings: [],
@@ -118,12 +153,21 @@ export async function runKnipCheck(
     return { findings: [], warnings: ['No package.json found; knip skipped.'] };
   }
 
+  const binPath = resolveLocalBin(resolvedRoot, 'knip');
+  if (!binPath) {
+    return {
+      findings: [],
+      warnings: ['knip binary not installed in target repo; knip check skipped.'],
+    };
+  }
+
   try {
-    const { stdout } = await execFileAsync(
-      'npx',
-      ['--no-install', 'knip', '--reporter', 'json'],
-      { cwd: resolvedRoot, timeout: 25000, shell: process.platform === 'win32', maxBuffer: 8 * 1024 * 1024 },
-    );
+    const command = [binPath, '--reporter', 'json'].map(quoteArg).join(' ');
+    const { stdout } = await execAsync(command, {
+      cwd: resolvedRoot,
+      timeout: 25000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
     return {
       findings: parseKnipJson(stdout),
       warnings: [],
@@ -194,13 +238,31 @@ export async function runDependencyCruiserCheck(
     };
   }
 
+  const binPath = resolveLocalBin(resolvedRoot, 'depcruise');
+  if (!binPath) {
+    return {
+      findings: [],
+      warnings: ['dependency-cruiser binary not installed in target repo; boundary/cycle check skipped.'],
+    };
+  }
+
   const targetArgs = paths.length > 0 ? paths : ['src'];
   try {
-    const { stdout } = await execFileAsync(
-      'npx',
-      ['--no-install', 'depcruise', '--config', configFile, '--output-type', 'json', ...targetArgs],
-      { cwd: resolvedRoot, timeout: 25000, shell: process.platform === 'win32', maxBuffer: 8 * 1024 * 1024 },
-    );
+    const command = [
+      binPath,
+      '--config',
+      configFile,
+      '--output-type',
+      'json',
+      ...targetArgs,
+    ]
+      .map(quoteArg)
+      .join(' ');
+    const { stdout } = await execAsync(command, {
+      cwd: resolvedRoot,
+      timeout: 25000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
     return {
       findings: parseDepcruiseJson(stdout),
       warnings: [],

@@ -14,6 +14,8 @@ import { loadSkillMarkdown } from '@hygiene/skills';
 import {
   cleanupWorktreeSandbox,
   createWorktreeSandbox,
+  detectGitChangedFiles,
+  exportWorktreeDiff,
   verifyChanges,
   type VerificationResult,
 } from '@hygiene/verifier';
@@ -37,11 +39,39 @@ export interface PipelineResult {
   pack: PackType;
   dryRun: boolean;
   scanReport: ScanReport;
+  postScanReport?: ScanReport;
   approvedIds: string[];
   deterministicApply?: ApplyResult;
   verification?: VerificationResult;
+  diffPatch?: string;
   lockRulePatches: RulePatch[];
   notes: string[];
+}
+
+async function runPackScan(
+  rootDir: string,
+  options: Pick<
+    PipelineOptions,
+    'pack' | 'paths' | 'config' | 'adapters' | 'runtimeStatsPath'
+  >,
+  enrichGitBlame: boolean,
+): Promise<ScanReport> {
+  if (options.pack === 'control-flow') {
+    return scanControlFlowPack({
+      rootDir,
+      paths: options.paths,
+      config: options.config,
+      adapters: options.adapters,
+      runtimeStatsPath: options.runtimeStatsPath,
+      enrichGitBlame,
+    });
+  }
+  return scanStructurePack({
+    rootDir,
+    paths: options.paths,
+    config: options.config,
+    adapters: options.adapters,
+  });
 }
 
 export async function runAutomatedPipeline(
@@ -53,27 +83,13 @@ export async function runAutomatedPipeline(
   const notes: string[] = [];
 
   // Stage 1 & 2: Deterministic Collection + Conflict Arbitration
-  const scanReport =
-    options.pack === 'control-flow'
-      ? await scanControlFlowPack({
-          rootDir: resolvedRoot,
-          paths: options.paths,
-          config: options.config,
-          adapters: options.adapters,
-          runtimeStatsPath: options.runtimeStatsPath,
-        })
-      : await scanStructurePack({
-          rootDir: resolvedRoot,
-          paths: options.paths,
-          config: options.config,
-          adapters: options.adapters,
-        });
+  const scanReport = await runPackScan(resolvedRoot, options, true);
 
   const skillName =
     options.pack === 'control-flow' ? 'hygiene-control-flow' : 'hygiene-structure';
   const skillMarkdown = loadSkillMarkdown(skillName);
 
-  // Stage 3: Read-only audit (skipped in dry-run if no findings or explicit dry-run)
+  // Stage 3: Read-only audit (skipped in dry-run)
   if (options.dryRun) {
     notes.push('Dry-run mode: skipped acpx execution and worktree mutation.');
     return {
@@ -90,7 +106,11 @@ export async function runAutomatedPipeline(
     .filter((f) => f.tier === 'A')
     .map((f) => f.id);
 
-  if (scanReport.findings.length > 0 && !options.approvedFindingIds) {
+  if (
+    scanReport.findings.length > 0 &&
+    !options.approvedFindingIds &&
+    !options.selectApprovedIds
+  ) {
     const audit = await runner.runReadOnlyAudit({
       cwd: resolvedRoot,
       agent,
@@ -126,7 +146,7 @@ export async function runAutomatedPipeline(
 
   // Stage 5: Isolated Worktree Execution
   const sandbox = await createWorktreeSandbox(resolvedRoot, `hygiene-${options.pack}`);
-  let deterministicApply: ApplyResult = {
+  const deterministicApply: ApplyResult = {
     appliedIds: [],
     skippedIds: [],
     modifiedFiles: [],
@@ -141,7 +161,10 @@ export async function runAutomatedPipeline(
       for (const adapter of options.adapters) {
         const langFindings = autofixable.filter((f) => f.language === adapter.language);
         if (langFindings.length === 0) continue;
-        const res = await adapter.applyDeterministicFix(langFindings);
+        const res = await adapter.applyDeterministicFix(
+          langFindings,
+          sandbox.worktreePath,
+        );
         deterministicApply.appliedIds.push(...res.appliedIds);
         deterministicApply.skippedIds.push(...res.skippedIds);
         deterministicApply.modifiedFiles.push(...res.modifiedFiles);
@@ -149,10 +172,8 @@ export async function runAutomatedPipeline(
       }
     }
 
-    let changedFiles = [...deterministicApply.modifiedFiles];
-
     if (remaining.length > 0) {
-      const refactorRes = await runner.runRefactorInSandbox({
+      await runner.runRefactorInSandbox({
         worktreeCwd: sandbox.worktreePath,
         agent,
         pack: options.pack,
@@ -160,26 +181,30 @@ export async function runAutomatedPipeline(
         config: options.config,
         approvedFindings: remaining,
       });
-      changedFiles.push(...refactorRes.changedFiles);
     }
 
-    changedFiles = Array.from(new Set(changedFiles));
+    const changedFiles = await detectGitChangedFiles(sandbox.worktreePath);
     const approvedFiles = Array.from(
       new Set(approvedFindings.flatMap((f) => f.targets.map((t) => t.filePath))),
     );
 
-    // Stage 6: Deterministic Verification in sandbox
+    // Stage 6: Deterministic Verification + Post-Scan Metric Delta in sandbox
+    const postScanReport = await runPackScan(sandbox.worktreePath, options, false);
+
     const verification = await verifyChanges({
       rootDir: sandbox.worktreePath,
       config: options.config,
       changedFiles,
       approvedFiles,
       baselineMetrics: { findingsCount: scanReport.findings.length },
+      currentMetrics: { findingsCount: postScanReport.findings.length },
     });
 
-    // Stage 7: Lock CI Fitness Rules
+    // Stage 7: Export verified patch & lock CI Fitness Rules
+    let diffPatch: string | undefined;
     const lockRulePatches: RulePatch[] = [];
     if (verification.status === 'PASS') {
+      diffPatch = await exportWorktreeDiff(sandbox);
       for (const adapter of options.adapters) {
         const patches = await adapter.generateLockRulesPatch(approvedFindings);
         lockRulePatches.push(...patches);
@@ -192,9 +217,11 @@ export async function runAutomatedPipeline(
       pack: options.pack,
       dryRun: false,
       scanReport,
+      postScanReport,
       approvedIds,
       deterministicApply,
       verification,
+      diffPatch,
       lockRulePatches,
       notes,
     };
