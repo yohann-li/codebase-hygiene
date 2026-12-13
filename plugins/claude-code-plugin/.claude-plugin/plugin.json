@@ -1,0 +1,8 @@
+{
+  "name": "hygiene",
+  "version": "0.1.0",
+  "description": "Codebase Hygiene Engine: control-flow governance, Fail Fast boundaries, and change-cohesive structure governance.",
+  "skills": "./skills",
+  "mcpServers": "./.mcp.json",
+  "hooks": "./hooks/hooks.json"
+}

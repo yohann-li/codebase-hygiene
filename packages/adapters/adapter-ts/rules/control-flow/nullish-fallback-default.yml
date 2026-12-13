@@ -1,0 +1,15 @@
+id: ts-nullish-fallback-default
+language: typescript
+severity: info
+message: Nullish coalescing fallback expression (trace upstream contract before acting)
+metadata:
+  pack: control-flow
+  scope: ast-node
+  proposedAction: OBSERVE_FIRST
+  tier: B
+  confidence: medium
+  autofixable: false
+  staticSignals:
+    - nullish-fallback-expression
+rule:
+  pattern: "$A ?? $B"

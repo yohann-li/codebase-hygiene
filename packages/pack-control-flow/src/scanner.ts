@@ -1,0 +1,142 @@
+import path from 'node:path';
+import {
+  arbitrateFindings,
+  normalizeToPosixPath,
+  summarizeFindings,
+  type Finding,
+  type HygieneConfig,
+  type LanguageAdapter,
+  type ScanReport,
+} from '@hygiene/core';
+import {
+  attachRuntimeStats,
+  collectTargetFiles,
+  getGitBlameContext,
+  loadRuntimeStats,
+} from '@hygiene/shared-analyzers';
+import { clusterDiscriminantAxes } from './axis-clustering.js';
+
+export interface ScanControlFlowOptions {
+  rootDir: string;
+  paths?: string[];
+  config: HygieneConfig;
+  adapters: LanguageAdapter[];
+  runtimeStatsPath?: string;
+  enrichGitBlame?: boolean;
+}
+
+function isInEntryBoundary(filePath: string, boundaries: string[]): boolean {
+  const norm = normalizeToPosixPath(filePath);
+  return boundaries.some((pattern) => {
+    const clean = normalizeToPosixPath(pattern).replace(/\/\*\*$/, '');
+    return norm === clean || norm.startsWith(`${clean}/`);
+  });
+}
+
+export async function scanControlFlowPack(
+  options: ScanControlFlowOptions,
+): Promise<ScanReport> {
+  const resolvedRoot = path.resolve(options.rootDir);
+  const paths = options.paths ?? [];
+  const warnings: string[] = [];
+  const rawFindings: Finding[] = [];
+
+  for (const adapter of options.adapters) {
+    const adapterFindings = await adapter.scanControlFlow(resolvedRoot, paths);
+    rawFindings.push(...adapterFindings);
+    const maybeAdapter = adapter as LanguageAdapter & {
+      consumeWarnings?: () => string[];
+    };
+    if (typeof maybeAdapter.consumeWarnings === 'function') {
+      warnings.push(...maybeAdapter.consumeWarnings());
+    }
+
+    const files = collectTargetFiles(resolvedRoot, paths, adapter.fileExtensions);
+    const minDistinct = options.config.guardrails.ruleOfThree ? 3 : 2;
+    const clustered = clusterDiscriminantAxes(
+      resolvedRoot,
+      files,
+      minDistinct,
+      adapter.language,
+    );
+    rawFindings.push(...clustered.findings);
+  }
+
+  // Boundary classification tagger (Parse at entry shell, Fail Fast inside core)
+  let enriched = rawFindings.map((finding) => {
+    const primary = finding.targets[0];
+    if (!primary) return finding;
+    const inBoundary = isInEntryBoundary(
+      primary.filePath,
+      options.config.architecture.entryBoundaries,
+    );
+    if (inBoundary && finding.ruleId === 'ts-env-version-probe') {
+      return {
+        ...finding,
+        tier: 'C' as const,
+        proposedAction: 'FLATTEN_ONLY',
+        evidence: {
+          ...finding.evidence,
+          staticSignals: [...finding.evidence.staticSignals, 'inside-entry-boundary'],
+        },
+      };
+    }
+    if (!inBoundary && finding.ruleId === 'ts-nullish-fallback-default') {
+      return {
+        ...finding,
+        evidence: {
+          ...finding.evidence,
+          staticSignals: [
+            ...finding.evidence.staticSignals,
+            'outside-entry-boundary:trace-callers',
+          ],
+        },
+      };
+    }
+    return finding;
+  });
+
+  if (options.runtimeStatsPath) {
+    try {
+      const stats = loadRuntimeStats(
+        path.isAbsolute(options.runtimeStatsPath)
+          ? options.runtimeStatsPath
+          : path.resolve(resolvedRoot, options.runtimeStatsPath),
+      );
+      enriched = attachRuntimeStats(enriched, stats);
+    } catch (error) {
+      warnings.push(
+        `Runtime stats skipped: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  const arbitrated = arbitrateFindings(enriched, options.config);
+
+  if (options.enrichGitBlame !== false) {
+    const blameLimit = Math.min(arbitrated.findings.length, 40);
+    await Promise.all(
+      arbitrated.findings.slice(0, blameLimit).map(async (finding) => {
+        const primary = finding.targets[0];
+        if (!primary || finding.evidence.gitContext) return;
+        const gitCtx = await getGitBlameContext(
+          resolvedRoot,
+          primary.filePath,
+          primary.startLine ?? 1,
+        );
+        if (gitCtx) {
+          finding.evidence.gitContext = gitCtx;
+        }
+      }),
+    );
+  }
+
+  return {
+    pack: 'control-flow',
+    rootDir: resolvedRoot,
+    generatedAt: new Date().toISOString(),
+    findings: arbitrated.findings,
+    summary: summarizeFindings(arbitrated.findings),
+    warnings,
+  };
+}
