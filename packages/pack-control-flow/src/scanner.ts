@@ -13,8 +13,12 @@ import {
   collectTargetFiles,
   getGitBlameContext,
   loadRuntimeStats,
+  scanLegacySunsetTags,
 } from '@hygiene/shared-analyzers';
-import { clusterDiscriminantAxes } from './axis-clustering.js';
+import {
+  clusterDiscriminantAxes,
+  detectModelAsDataCandidates,
+} from './axis-clustering.js';
 
 export interface ScanControlFlowOptions {
   rootDir: string;
@@ -61,6 +65,23 @@ export async function scanControlFlowPack(
       adapter.language,
     );
     rawFindings.push(...clustered.findings);
+
+    const modelCandidates = detectModelAsDataCandidates(
+      resolvedRoot,
+      files,
+      adapter.language,
+    );
+    rawFindings.push(...modelCandidates);
+
+    const legacySunsetFindings = scanLegacySunsetTags({
+      rootDir: resolvedRoot,
+      paths,
+      legacyAclDir: options.config.architecture.legacyAclDir,
+      sunsetGraceDays: options.config.baseline.sunsetGraceDays,
+      extensions: adapter.fileExtensions,
+      languageName: adapter.language,
+    });
+    rawFindings.push(...legacySunsetFindings);
   }
 
   // Boundary classification tagger (Parse at entry shell, Fail Fast inside core)
@@ -159,6 +180,7 @@ export async function scanControlFlowPack(
         path.isAbsolute(options.runtimeStatsPath)
           ? options.runtimeStatsPath
           : path.resolve(resolvedRoot, options.runtimeStatsPath),
+        resolvedRoot,
       );
       enriched = attachRuntimeStats(enriched, stats);
     } catch (error) {

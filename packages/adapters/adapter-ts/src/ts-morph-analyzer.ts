@@ -162,10 +162,11 @@ function getTopLevelSymbolNames(sourceFile: SourceFile): Array<{ name: string; n
   return items;
 }
 
-function countDisconnectedComponents(
+function partitionConnectedComponents(
   items: Array<{ name: string; node: Node }>,
-): number {
-  if (items.length <= 1) return items.length;
+): string[][] {
+  if (items.length === 0) return [];
+  if (items.length === 1) return [[items[0]!.name]];
   const names = items.map((i) => i.name);
   const adj = new Map<string, Set<string>>();
   for (const name of names) {
@@ -185,14 +186,15 @@ function countDisconnectedComponents(
   }
 
   const visited = new Set<string>();
-  let components = 0;
+  const groups: string[][] = [];
   for (const name of names) {
     if (visited.has(name)) continue;
-    components += 1;
+    const group: string[] = [];
     const queue = [name];
     visited.add(name);
     while (queue.length > 0) {
       const cur = queue.shift()!;
+      group.push(cur);
       for (const neighbor of adj.get(cur) ?? []) {
         if (!visited.has(neighbor)) {
           visited.add(neighbor);
@@ -200,9 +202,10 @@ function countDisconnectedComponents(
         }
       }
     }
+    groups.push(group.sort());
   }
 
-  return components;
+  return groups;
 }
 
 export async function analyzeTsStructureSignals(
@@ -231,7 +234,8 @@ export async function analyzeTsStructureSignals(
     const exportedDecls = sourceFile.getExportedDeclarations();
     const exportedCount = exportedDecls.size;
     const topLevelItems = getTopLevelSymbolNames(sourceFile);
-    const components = countDisconnectedComponents(topLevelItems);
+    const componentGroups = partitionConnectedComponents(topLevelItems);
+    const components = componentGroups.length;
 
     // 1. Dumping ground detection (utils / helpers / common with >= 5 exports)
     if (/^(utils|helpers|common)(\.[a-z0-9_-]+)?\.[cm]?tsx?$/i.test(baseName) && exportedCount >= 5) {
@@ -260,6 +264,7 @@ export async function analyzeTsStructureSignals(
 
     // 2. Cohesion split detection (only when disconnected components >= 2 and >= 6 symbols)
     if (topLevelItems.length >= 6 && components >= 2) {
+      const groupSummary = componentGroups.map((g) => g.join('+')).join('|');
       findings.push({
         id: createFindingId(['structure', 'cohesion-split', relPath]),
         language: 'typescript',
@@ -271,12 +276,13 @@ export async function analyzeTsStructureSignals(
           staticSignals: [
             `disconnected-components:${components}`,
             `top-level-symbols:${topLevelItems.length}`,
+            `component-groups:${groupSummary}`,
           ],
         },
         tier: 'B',
         proposedAction: 'SPLIT_BY_COHESION',
         confidence: components >= 3 ? 'high' : 'medium',
-        rationale: `File has ${topLevelItems.length} top-level symbols partitioned into ${components} disconnected symbol subgraphs.`,
+        rationale: `File has ${topLevelItems.length} top-level symbols partitioned into ${components} disconnected symbol subgraphs (${groupSummary}).`,
         autofixable: false,
       });
     }

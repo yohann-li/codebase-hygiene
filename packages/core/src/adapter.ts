@@ -1,4 +1,6 @@
-import type { Finding } from './ir.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { normalizeToPosixPath, type Finding } from './ir.js';
 
 export type SupportedLanguage = 'typescript' | 'python' | 'go' | 'java';
 
@@ -21,8 +23,23 @@ export interface RulePatch {
   tool: string;
   targetFile: string;
   format: 'json' | 'yaml' | 'js' | 'cjs' | 'text';
+  mode?: 'create' | 'merge';
   description: string;
   content: string;
+}
+
+export function applyRulePatches(rootDir: string, patches: RulePatch[]): string[] {
+  const resolvedRoot = path.resolve(rootDir);
+  const written: string[] = [];
+
+  for (const patch of patches) {
+    const outFile = path.resolve(resolvedRoot, patch.targetFile);
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    fs.writeFileSync(outFile, patch.content, 'utf8');
+    written.push(normalizeToPosixPath(path.relative(resolvedRoot, outFile)));
+  }
+
+  return written;
 }
 
 export interface LanguageAdapter {
@@ -38,7 +55,7 @@ export interface LanguageAdapter {
 
   applyDeterministicFix(findings: Finding[], rootDir?: string): Promise<ApplyResult>;
 
-  generateLockRulesPatch(acceptedFindings: Finding[]): Promise<RulePatch[]>;
+  generateLockRulesPatch(acceptedFindings: Finding[], rootDir?: string): Promise<RulePatch[]>;
 }
 
 export class AdapterRegistry {

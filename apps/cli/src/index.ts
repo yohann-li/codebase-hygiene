@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Command } from 'commander';
 import {
   AdapterRegistry,
+  applyRulePatches,
   loadHygieneConfig,
   renderJsonReport,
   renderMarkdownReport,
@@ -261,19 +262,13 @@ program
     const patches = [];
 
     for (const adapter of registry.list()) {
-      const generated = await adapter.generateLockRulesPatch(findings);
+      const generated = await adapter.generateLockRulesPatch(findings, rootDir);
       patches.push(...generated);
     }
 
-    if (opts.apply) {
-      for (const patch of patches) {
-        const outFile = path.resolve(rootDir, patch.targetFile);
-        fs.mkdirSync(path.dirname(outFile), { recursive: true });
-        fs.writeFileSync(outFile, patch.content, 'utf8');
-      }
-    }
+    const appliedFiles = opts.apply ? applyRulePatches(rootDir, patches) : [];
 
-    console.log(JSON.stringify({ applied: opts.apply, patches }, null, 2));
+    console.log(JSON.stringify({ applied: opts.apply, appliedFiles, patches }, null, 2));
   });
 
 program
@@ -285,6 +280,7 @@ program
   .option('--agent <agent>', 'acpx backend: claude | codex | gemini', 'claude')
   .option('--approve-ids <ids>', 'Comma-separated finding IDs approved for execution')
   .option('--approve-tier-a', 'Automatically approve all Tier A findings without read-only LLM audit', false)
+  .option('--runtime-stats <path>', 'Optional runtime hits or coverage JSON file')
   .option('--cwd <dir>', 'Target repository root directory', process.cwd())
   .action(
     async (opts: {
@@ -294,6 +290,7 @@ program
       agent: string;
       approveIds?: string;
       approveTierA: boolean;
+      runtimeStats?: string;
       cwd: string;
     }) => {
       const rootDir = path.resolve(opts.cwd);
@@ -334,6 +331,7 @@ program
         dryRun: opts.dryRun,
         approvedFindingIds,
         selectApprovedIds,
+        runtimeStatsPath: opts.runtimeStats,
       });
 
       console.log(JSON.stringify(result, null, 2));

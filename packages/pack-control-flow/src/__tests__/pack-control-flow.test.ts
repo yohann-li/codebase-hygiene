@@ -157,4 +157,152 @@ export function handleCheckout(body: { user?: { tier?: string } }) {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('detects MODEL_AS_DATA lookup switches and boolean flag clusters', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-model-data-'));
+    try {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'pricing.ts'),
+        `export function getRate(tier: string): number {
+  switch (tier) {
+    case 'free':
+      return 0;
+    case 'starter':
+      return 19;
+    case 'pro':
+      return 49;
+    case 'enterprise':
+      return 199;
+    default:
+      return 0;
+  }
+}
+
+export function canCheckout(isLoggedIn: boolean, hasVerifiedEmail: boolean, canPurchase: boolean) {
+  if (isLoggedIn && hasVerifiedEmail && canPurchase) {
+    return true;
+  }
+  return false;
+}
+`,
+        'utf8',
+      );
+
+      const adapter = createTypeScriptAdapter({
+        rootDir: tmpDir,
+        enableExternalClis: false,
+      });
+
+      const report = await scanControlFlowPack({
+        rootDir: tmpDir,
+        paths: ['src'],
+        config: DEFAULT_HYGIENE_CONFIG,
+        adapters: [adapter],
+        enrichGitBlame: false,
+        enrichCallers: false,
+      });
+
+      const tableSwitch = report.findings.find(
+        (f) => f.ruleId === 'table-driven-switch-candidate',
+      );
+      expect(tableSwitch).toMatchObject({
+        proposedAction: 'MODEL_AS_DATA',
+        tier: 'B',
+        targets: [{ filePath: 'src/pricing.ts', startLine: 2, symbol: 'tier' }],
+      });
+      expect(tableSwitch?.evidence.staticSignals).toContain('case-count:4');
+
+      const boolCluster = report.findings.find(
+        (f) => f.ruleId === 'boolean-flag-cluster',
+      );
+      expect(boolCluster).toMatchObject({
+        proposedAction: 'MODEL_AS_DATA',
+        tier: 'B',
+      });
+      expect(boolCluster?.evidence.staticSignals).toContain(
+        'boolean-flags:isLoggedIn,hasVerifiedEmail,canPurchase',
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('integrates @legacy-until scanning with runtime coverage JSON to close the OBSERVE -> DELETE loop', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-sunset-loop-'));
+    try {
+      const aclDir = path.join(tmpDir, 'src', 'adapters', 'legacy');
+      fs.mkdirSync(aclDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(aclDir, 'old-webhook.ts'),
+        `// @legacy-until 2020-01-01 LEGACY-99
+export function parseOldWebhook(payload: unknown) {
+  return payload;
+}
+`,
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(aclDir, 'active-bridge.ts'),
+        `// @legacy-until 2020-01-01 LEGACY-100
+export function parseActiveBridge(payload: unknown) {
+  return payload;
+}
+`,
+        'utf8',
+      );
+
+      const statsPath = path.join(tmpDir, 'coverage.json');
+      fs.writeFileSync(
+        statsPath,
+        JSON.stringify({
+          entries: [
+            { filePath: 'src/adapters/legacy/old-webhook.ts', line: 1, hits30d: 0 },
+            { filePath: 'src/adapters/legacy/active-bridge.ts', line: 1, hits30d: 18 },
+          ],
+        }),
+        'utf8',
+      );
+
+      const adapter = createTypeScriptAdapter({
+        rootDir: tmpDir,
+        enableExternalClis: false,
+      });
+
+      const report = await scanControlFlowPack({
+        rootDir: tmpDir,
+        paths: ['src'],
+        config: DEFAULT_HYGIENE_CONFIG,
+        adapters: [adapter],
+        runtimeStatsPath: 'coverage.json',
+        enrichGitBlame: false,
+        enrichCallers: false,
+      });
+
+      const oldWebhook = report.findings.find(
+        (f) => f.targets[0]?.filePath === 'src/adapters/legacy/old-webhook.ts',
+      );
+      expect(oldWebhook).toMatchObject({
+        ruleId: 'legacy-sunset-expired',
+        tier: 'A',
+        proposedAction: 'DELETE',
+      });
+      expect(oldWebhook?.evidence.runtimeHits30d).toBe(0);
+
+      const activeBridge = report.findings.find(
+        (f) => f.targets[0]?.filePath === 'src/adapters/legacy/active-bridge.ts',
+      );
+      expect(activeBridge).toMatchObject({
+        ruleId: 'legacy-sunset-expired',
+        tier: 'B',
+        proposedAction: 'QUARANTINE_ACL',
+      });
+      expect(activeBridge?.evidence.staticSignals).toContain('runtime-still-active');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

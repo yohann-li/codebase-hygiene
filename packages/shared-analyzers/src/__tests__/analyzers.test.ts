@@ -1,11 +1,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   attachRuntimeStats,
   parseCoChangeLog,
+  parseRuntimeStats,
   runAstGrepRules,
+  scanLegacySunsetTags,
 } from '../index.js';
 
 describe('@hygiene/shared-analyzers', () => {
@@ -109,5 +112,221 @@ rule:
     expect(updated[0]?.evidence.runtimeHits30d).toBe(0);
     expect(updated[0]?.tier).toBe('A');
     expect(updated[0]?.proposedAction).toBe('DELETE');
+  });
+
+  it('parses V8 coverage JSON and extracts line and symbol zero hits', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-v8-'));
+    try {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+      const filePath = path.join(srcDir, 'calc.ts');
+      const code = [
+        'export function deadCompat() {',
+        '  return 1;',
+        '}',
+        'export function liveFn() {',
+        '  return 2;',
+        '}',
+        '',
+      ].join('\n');
+      fs.writeFileSync(filePath, code, 'utf8');
+
+      const line4Offset = code.indexOf('export function liveFn');
+      const v8Json = {
+        result: [
+          {
+            url: 'node:internal/bootstrap/realm',
+            functions: [{ functionName: 'ignored', ranges: [{ startOffset: 0, endOffset: 10, count: 1 }] }],
+          },
+          {
+            url: pathToFileURL(filePath).href,
+            functions: [
+              {
+                functionName: 'deadCompat',
+                ranges: [{ startOffset: 0, endOffset: line4Offset - 1, count: 0 }],
+              },
+              {
+                functionName: 'liveFn',
+                ranges: [{ startOffset: line4Offset, endOffset: code.length, count: 12 }],
+              },
+            ],
+          },
+        ],
+      };
+
+      const stats = parseRuntimeStats(v8Json, tmpDir);
+      expect(stats['src/calc.ts#deadCompat']).toBe(0);
+      expect(stats['src/calc.ts:1']).toBe(0);
+      expect(stats['src/calc.ts#liveFn']).toBe(12);
+      expect(stats['src/calc.ts:4']).toBe(12);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('parses Istanbul/Vitest coverage JSON and prioritizes 0-hit branch arms over executed statements', () => {
+    const tmpDir = path.resolve('/repo');
+    const istanbulJson = {
+      [path.join(tmpDir, 'src', 'auth.ts')]: {
+        path: path.join(tmpDir, 'src', 'auth.ts'),
+        statementMap: {
+          '0': { start: { line: 10 } },
+        },
+        s: { '0': 5 },
+        branchMap: {
+          '0': {
+            loc: { start: { line: 10 } },
+            locations: [{ start: { line: 10 } }, { start: { line: 10 } }],
+          },
+        },
+        b: { '0': [5, 0] },
+        fnMap: {
+          '0': { name: 'verifyLegacyToken', decl: { start: { line: 8 } } },
+        },
+        f: { '0': 5 },
+      },
+    };
+
+    const stats = parseRuntimeStats(istanbulJson, tmpDir);
+    expect(stats['src/auth.ts#verifyLegacyToken']).toBe(5);
+    expect(stats['src/auth.ts:8']).toBe(5);
+    expect(stats['src/auth.ts:10']).toBe(0);
+  });
+
+  it('promotes QUARANTINE_ACL with 0 APM hits to Tier A DELETE and protects active overdue tags', () => {
+    const apmStats = parseRuntimeStats({
+      entries: [
+        { filePath: 'src/adapters/legacy/v1.ts', line: 15, hits30d: 0 },
+        { filePath: 'src/adapters/legacy/v2.ts', line: 22, count: 42 },
+      ],
+    });
+
+    const updated = attachRuntimeStats(
+      [
+        {
+          id: 'acl-1',
+          language: 'typescript',
+          pack: 'control-flow',
+          scope: 'ast-node',
+          ruleId: 'ts-legacy-compat-branch',
+          targets: [{ filePath: 'src/adapters/legacy/v1.ts', startLine: 15 }],
+          evidence: { staticSignals: ['quarantined'] },
+          tier: 'B',
+          proposedAction: 'QUARANTINE_ACL',
+          confidence: 'medium',
+          autofixable: false,
+        },
+        {
+          id: 'sunset-overdue-live',
+          language: 'typescript',
+          pack: 'control-flow',
+          scope: 'ast-node',
+          ruleId: 'legacy-sunset-expired',
+          targets: [{ filePath: 'src/adapters/legacy/v2.ts', startLine: 22 }],
+          evidence: { staticSignals: ['legacy-sunset-expired', 'legacy-sunset-overdue'] },
+          tier: 'A',
+          proposedAction: 'DELETE',
+          confidence: 'high',
+          autofixable: false,
+        },
+      ],
+      apmStats,
+    );
+
+    expect(updated[0]).toMatchObject({
+      tier: 'A',
+      proposedAction: 'DELETE',
+      confidence: 'high',
+    });
+    expect(updated[0]?.evidence.staticSignals).toContain(
+      'runtime-zero-hits-promoted-to-delete',
+    );
+
+    expect(updated[1]).toMatchObject({
+      tier: 'B',
+      proposedAction: 'QUARANTINE_ACL',
+    });
+    expect(updated[1]?.evidence.staticSignals).toContain('runtime-still-active');
+    expect(updated[1]?.evidence.staticSignals).toContain('runtime-30d-hits:42');
+  });
+
+  it('scans @legacy-until sunset tags across future, grace, overdue, and untagged ACL files', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-acl-'));
+    try {
+      const aclDir = path.join(tmpDir, 'src', 'adapters', 'legacy');
+      const coreDir = path.join(tmpDir, 'src', 'orders');
+      fs.mkdirSync(aclDir, { recursive: true });
+      fs.mkdirSync(coreDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(aclDir, 'future.ts'),
+        `// @legacy-until 2026-12-31 PAY-100\nexport const a = 1;\n`,
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(aclDir, 'grace.ts'),
+        `// @legacy-until 2026-06-01 (PAY-101)\nexport const b = 2;\n`,
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(aclDir, 'overdue.ts'),
+        `// @legacy-until 2026-01-15 #PAY-102\nexport const c = 3;\n`,
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(aclDir, 'untagged.ts'),
+        `export function normalizeLegacyPayload() { return {}; }\n`,
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(aclDir, 'index.ts'),
+        `export * from './future.js';\n`,
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(coreDir, 'calc.ts'),
+        `export const ok = true;\n`,
+        'utf8',
+      );
+
+      const findings = scanLegacySunsetTags({
+        rootDir: tmpDir,
+        legacyAclDir: 'src/adapters/legacy',
+        sunsetGraceDays: 30,
+        extensions: ['.ts'],
+        languageName: 'typescript',
+        now: new Date('2026-06-15T00:00:00Z'),
+      });
+
+      expect(findings).toHaveLength(3);
+
+      const grace = findings.find((f) => f.targets[0]?.filePath.endsWith('grace.ts'));
+      expect(grace).toMatchObject({
+        ruleId: 'legacy-sunset-expired',
+        tier: 'B',
+        proposedAction: 'OBSERVE_FIRST',
+      });
+      expect(grace?.evidence.staticSignals).toContain('ticket:PAY-101');
+
+      const overdue = findings.find((f) => f.targets[0]?.filePath.endsWith('overdue.ts'));
+      expect(overdue).toMatchObject({
+        ruleId: 'legacy-sunset-expired',
+        tier: 'A',
+        proposedAction: 'DELETE',
+        confidence: 'high',
+      });
+      expect(overdue?.evidence.staticSignals).toContain('legacy-sunset-overdue');
+      expect(overdue?.evidence.staticSignals).toContain('ticket:PAY-102');
+
+      const untagged = findings.find((f) => f.targets[0]?.filePath.endsWith('untagged.ts'));
+      expect(untagged).toMatchObject({
+        ruleId: 'legacy-acl-missing-sunset',
+        scope: 'file',
+        tier: 'B',
+        proposedAction: 'QUARANTINE_ACL',
+      });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

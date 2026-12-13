@@ -129,8 +129,11 @@ export class TypeScriptAdapter implements LanguageAdapter {
     return applyTsDeterministicFix(rootDir ?? this.defaultRootDir, findings);
   }
 
-  async generateLockRulesPatch(acceptedFindings: Finding[]): Promise<RulePatch[]> {
-    return generateTsLockRulesPatch(acceptedFindings);
+  async generateLockRulesPatch(
+    acceptedFindings: Finding[],
+    rootDir?: string,
+  ): Promise<RulePatch[]> {
+    return generateTsLockRulesPatch(acceptedFindings, rootDir ?? this.defaultRootDir);
   }
 }
 

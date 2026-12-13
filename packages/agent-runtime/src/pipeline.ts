@@ -206,7 +206,10 @@ export async function runAutomatedPipeline(
     if (verification.status === 'PASS') {
       diffPatch = await exportWorktreeDiff(sandbox);
       for (const adapter of options.adapters) {
-        const patches = await adapter.generateLockRulesPatch(approvedFindings);
+        const patches = await adapter.generateLockRulesPatch(
+          approvedFindings,
+          sandbox.worktreePath,
+        );
         lockRulePatches.push(...patches);
       }
     } else {

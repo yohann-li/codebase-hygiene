@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -7,6 +6,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import {
   AdapterRegistry,
+  applyRulePatches,
   FindingSchema,
   loadHygieneConfig,
   type Finding,
@@ -179,17 +179,20 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
       const ctx = await resolveContext(rootDir);
       const patches = [];
       for (const adapter of ctx.adapters) {
-        patches.push(...(await adapter.generateLockRulesPatch(acceptedFindings)));
+        patches.push(
+          ...(await adapter.generateLockRulesPatch(acceptedFindings, ctx.resolvedRoot)),
+        );
       }
-      if (apply) {
-        for (const patch of patches) {
-          const outFile = path.resolve(ctx.resolvedRoot, patch.targetFile);
-          fs.mkdirSync(path.dirname(outFile), { recursive: true });
-          fs.writeFileSync(outFile, patch.content, 'utf8');
-        }
-      }
+      const appliedFiles = apply
+        ? applyRulePatches(ctx.resolvedRoot, patches)
+        : [];
       return {
-        content: [{ type: 'text', text: JSON.stringify({ applied: apply, patches }, null, 2) }],
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({ applied: apply, appliedFiles, patches }, null, 2),
+          },
+        ],
       };
     },
   );
