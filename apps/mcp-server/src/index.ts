@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   AdapterRegistry,
   applyRulePatches,
+  generateLockRulePatches,
   FindingSchema,
   loadHygieneConfig,
   type Finding,
@@ -16,7 +17,7 @@ import { createPythonAdapter } from '@hygiene/adapter-python';
 import { createTypeScriptAdapter } from '@hygiene/adapter-ts';
 import { scanControlFlowPack } from '@hygiene/pack-control-flow';
 import { scanStructurePack } from '@hygiene/pack-structure';
-import { verifyChanges } from '@hygiene/verifier';
+import { measureScan, verifyChanges } from '@hygiene/verifier';
 
 export const REGISTERED_MCP_TOOLS = [
   'hygiene_scan_control_flow',
@@ -35,10 +36,15 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
     version: '0.1.0',
   });
 
-  const findingsCache = new Map<string, Finding>();
+  const findingsCache = new Map<string, Map<string, Finding>>();
 
   async function resolveContext(rootDir?: string) {
     const resolvedRoot = path.resolve(rootDir ?? defaultRootDir);
+    let cache = findingsCache.get(resolvedRoot);
+    if (!cache) {
+      cache = new Map<string, Finding>();
+      findingsCache.set(resolvedRoot, cache);
+    }
     const loaded = await loadHygieneConfig(resolvedRoot);
     const registry = new AdapterRegistry();
     registry.register(
@@ -59,8 +65,8 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
         entryBoundaries: loaded.config.architecture.entryBoundaries,
       }),
     );
-    const { active } = registry.resolveForLanguages(loaded.config.languages);
-    return { resolvedRoot, config: loaded.config, adapters: active, registry };
+    const { active, missing } = registry.resolveForLanguages(loaded.config.languages);
+    return { resolvedRoot, cache, config: loaded.config, adapters: active, missing, registry };
   }
 
   server.registerTool(
@@ -84,7 +90,7 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
         adapters: ctx.adapters,
         runtimeStatsPath: includeRuntimeStats ? runtimeStatsPath : undefined,
       });
-      for (const f of report.findings) findingsCache.set(f.id, f);
+      for (const f of report.findings) ctx.cache.set(f.id, f);
       return {
         content: [{ type: 'text', text: JSON.stringify(report, null, 2) }],
       };
@@ -109,7 +115,7 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
         config: ctx.config,
         adapters: ctx.adapters,
       });
-      for (const f of report.findings) findingsCache.set(f.id, f);
+      for (const f of report.findings) ctx.cache.set(f.id, f);
       return {
         content: [{ type: 'text', text: JSON.stringify(report, null, 2) }],
       };
@@ -129,7 +135,7 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
     async ({ findingIds, rootDir }) => {
       const ctx = await resolveContext(rootDir);
       const selected = findingIds
-        .map((id) => findingsCache.get(id))
+        .map((id) => ctx.cache.get(id))
         .filter((f): f is Finding => f !== undefined);
 
       const results = [];
@@ -155,6 +161,8 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
         rootDir: z.string().optional(),
         baselineMetrics: z
           .object({
+            pack: z.enum(['control-flow', 'structure']).optional(),
+            paths: z.array(z.string()).optional(),
             findingsCount: z.number().int().nonnegative(),
             dependencyViolations: z.number().int().nonnegative().optional(),
             avgComplexity: z.number().optional(),
@@ -171,6 +179,14 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
         approvedFiles: scope.length > 0 ? scope : undefined,
         autoDetectChangedFiles: true,
         baselineMetrics,
+        async collectCurrentMetrics(baseline) {
+          if (ctx.missing.length) throw new Error(`Missing adapters: ${ctx.missing.join(', ')}`);
+          const options = { rootDir: ctx.resolvedRoot, config: ctx.config, adapters: ctx.adapters };
+          return measureScan(baseline, scope, {
+            'control-flow': (paths) => scanControlFlowPack({ ...options, paths }),
+            structure: (paths) => scanStructurePack({ ...options, paths }),
+          });
+        },
       });
       return {
         content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
@@ -191,12 +207,7 @@ export function createHygieneMcpServer(defaultRootDir = process.cwd()): {
     },
     async ({ acceptedFindings, apply, rootDir }) => {
       const ctx = await resolveContext(rootDir);
-      const patches = [];
-      for (const adapter of ctx.adapters) {
-        patches.push(
-          ...(await adapter.generateLockRulesPatch(acceptedFindings, ctx.resolvedRoot)),
-        );
-      }
+      const patches = await generateLockRulePatches(ctx.adapters, acceptedFindings, ctx.resolvedRoot);
       const appliedFiles = apply
         ? applyRulePatches(ctx.resolvedRoot, patches)
         : [];

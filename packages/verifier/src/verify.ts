@@ -3,6 +3,8 @@ import { promisify } from 'node:util';
 import {
   normalizeToPosixPath,
   type HygieneConfig,
+  type PackType,
+  type ScanReport,
 } from '@hygiene/core';
 
 const execAsync = promisify(exec);
@@ -12,6 +14,27 @@ export interface HygieneMetrics {
   findingsCount: number;
   dependencyViolations?: number;
   avgComplexity?: number;
+}
+
+export interface ScanBaseline extends HygieneMetrics {
+  pack?: PackType;
+  paths?: string[];
+}
+
+export async function measureScan(
+  baseline: ScanBaseline,
+  scope: string[],
+  scans: Record<PackType, (paths: string[]) => Promise<ScanReport>>,
+): Promise<HygieneMetrics> {
+  const pack = baseline.pack ?? 'control-flow';
+  const paths = baseline.paths ?? scope;
+  if ((pack !== 'control-flow' && pack !== 'structure') ||
+      !Array.isArray(paths) || paths.some((p) => typeof p !== 'string')) {
+    throw new Error('Invalid baseline pack or paths.');
+  }
+  const report = await scans[pack](paths);
+  // Pack reports have a finding count but no dependency or complexity metric.
+  return { findingsCount: report.findings.length };
 }
 
 export interface MetricDelta {
@@ -31,50 +54,41 @@ export interface VerifyOptions {
   rootDir: string;
   config: HygieneConfig;
   scope?: string[];
-  baselineMetrics?: HygieneMetrics;
+  baselineMetrics?: ScanBaseline;
   currentMetrics?: HygieneMetrics;
+  collectCurrentMetrics?: (baseline: ScanBaseline) => Promise<HygieneMetrics>;
   changedFiles?: string[];
   approvedFiles?: string[];
   autoDetectChangedFiles?: boolean;
+  requireGit?: boolean;
   skipCommands?: boolean;
 }
 
-export async function detectGitChangedFiles(rootDir: string): Promise<string[]> {
+export async function detectGitChangedFiles(rootDir: string, strict = false): Promise<string[]> {
   const files = new Set<string>();
-  try {
-    const { stdout: diffOut } = await execFileAsync(
-      'git',
-      ['diff', '--name-only', 'HEAD'],
-      { cwd: rootDir, timeout: 5000, maxBuffer: 4 * 1024 * 1024 },
-    );
-    for (const line of diffOut.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (trimmed) files.add(normalizeToPosixPath(trimmed));
+  const commands = [
+    ['diff', '--name-only', '--no-renames', '-z', 'HEAD'],
+    ['ls-files', '--others', '--exclude-standard', '-z'],
+  ];
+  for (const args of commands) {
+    try {
+      const { stdout } = await execFileAsync('git', args, {
+        cwd: rootDir, timeout: 5000, maxBuffer: 4 * 1024 * 1024,
+      });
+      for (const name of stdout.split('\0')) {
+        if (name) files.add(normalizeToPosixPath(name));
+      }
+    } catch (error) {
+      if (strict) throw error;
     }
-  } catch {
-    return [];
   }
-
-  try {
-    const { stdout: untrackedOut } = await execFileAsync(
-      'git',
-      ['ls-files', '--others', '--exclude-standard'],
-      { cwd: rootDir, timeout: 5000, maxBuffer: 4 * 1024 * 1024 },
-    );
-    for (const line of untrackedOut.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (trimmed) files.add(normalizeToPosixPath(trimmed));
-    }
-  } catch {
-    // Ignore untracked check failure if HEAD diff succeeded
-  }
-
   return Array.from(files).sort();
 }
 
 export interface VerificationResult {
   status: 'PASS' | 'REJECT';
   checks: CheckResult[];
+  changedFiles: string[];
   metricDelta?: MetricDelta;
   reasons: string[];
 }
@@ -115,77 +129,6 @@ export async function verifyChanges(
   const reasons: string[] = [];
   const checks: CheckResult[] = [];
 
-  const rawChanged =
-    options.changedFiles !== undefined
-      ? options.changedFiles
-      : options.autoDetectChangedFiles
-        ? await detectGitChangedFiles(options.rootDir)
-        : [];
-  const normalizedChanged = rawChanged.map(normalizeToPosixPath);
-  const normalizedApproved = options.approvedFiles?.map(normalizeToPosixPath);
-
-  if (normalizedChanged.length > options.config.guardrails.maxFilesPerPr) {
-    reasons.push(
-      `Changed files (${normalizedChanged.length}) exceed maxFilesPerPr (${options.config.guardrails.maxFilesPerPr}).`,
-    );
-  }
-
-  if (
-    options.config.guardrails.strictScopeOnly &&
-    normalizedApproved &&
-    normalizedChanged.length > 0
-  ) {
-    const approvedSet = new Set(normalizedApproved);
-    const unapproved = normalizedChanged.filter((f) => !approvedSet.has(f));
-    if (unapproved.length > 0) {
-      reasons.push(
-        `Strict scope violation: modified unapproved files [${unapproved.join(', ')}].`,
-      );
-    }
-  }
-
-  let metricDelta: MetricDelta | undefined;
-  if (options.baselineMetrics && options.currentMetrics) {
-    const findingsDelta =
-      options.currentMetrics.findingsCount - options.baselineMetrics.findingsCount;
-    metricDelta = { findingsDelta };
-
-    if (findingsDelta > 0) {
-      reasons.push(
-        `Hygiene findings regressed by +${findingsDelta} (baseline ${options.baselineMetrics.findingsCount} -> current ${options.currentMetrics.findingsCount}).`,
-      );
-    }
-
-    if (
-      options.baselineMetrics.dependencyViolations !== undefined &&
-      options.currentMetrics.dependencyViolations !== undefined
-    ) {
-      const depDelta =
-        options.currentMetrics.dependencyViolations -
-        options.baselineMetrics.dependencyViolations;
-      metricDelta.dependencyViolationsDelta = depDelta;
-      if (depDelta > 0) {
-        reasons.push(`Dependency violations regressed by +${depDelta}.`);
-      }
-    }
-
-    if (
-      options.baselineMetrics.avgComplexity !== undefined &&
-      options.currentMetrics.avgComplexity !== undefined
-    ) {
-      const compDelta = Number(
-        (
-          options.currentMetrics.avgComplexity -
-          options.baselineMetrics.avgComplexity
-        ).toFixed(2),
-      );
-      metricDelta.avgComplexityDelta = compDelta;
-      if (compDelta > 0) {
-        reasons.push(`Average complexity regressed by +${compDelta}.`);
-      }
-    }
-  }
-
   if (!options.skipCommands) {
     const typecheckCmd = options.config.verification.typecheckCmd.trim();
     if (typecheckCmd) {
@@ -210,9 +153,97 @@ export async function verifyChanges(
     }
   }
 
+  let current = options.currentMetrics;
+  const baseline = options.baselineMetrics;
+  if (baseline && options.collectCurrentMetrics) {
+    try {
+      current = await options.collectCurrentMetrics(baseline);
+    } catch (error) {
+      reasons.push(`Could not collect current metrics: ${String(error)}`);
+    }
+  }
+
+  let rawChanged = options.changedFiles ?? [];
+  if (options.changedFiles === undefined && options.autoDetectChangedFiles) {
+    try {
+      rawChanged = await detectGitChangedFiles(options.rootDir, options.requireGit);
+    } catch (error) {
+      reasons.push(`Could not verify changed files: ${String(error)}`);
+    }
+  }
+  const normalizedChanged = rawChanged.map(normalizeToPosixPath);
+  const normalizedApproved = options.approvedFiles?.map(normalizeToPosixPath);
+
+  if (normalizedChanged.length > options.config.guardrails.maxFilesPerPr) {
+    reasons.push(
+      `Changed files (${normalizedChanged.length}) exceed maxFilesPerPr (${options.config.guardrails.maxFilesPerPr}).`,
+    );
+  }
+
+  if (
+    options.config.guardrails.strictScopeOnly &&
+    normalizedApproved &&
+    normalizedChanged.length > 0
+  ) {
+    const approvedSet = new Set(normalizedApproved);
+    const unapproved = normalizedChanged.filter((f) => !approvedSet.has(f));
+    if (unapproved.length > 0) {
+      reasons.push(
+        `Strict scope violation: modified unapproved files [${unapproved.join(', ')}].`,
+      );
+    }
+  }
+
+  let metricDelta: MetricDelta | undefined;
+  const keys = ['findingsCount', 'dependencyViolations', 'avgComplexity'] as const;
+  if (baseline) {
+    for (const key of keys) {
+      if (key !== 'findingsCount' && baseline[key] === undefined) continue;
+      if (![baseline[key], current?.[key]].every((n) =>
+        typeof n === 'number' && Number.isFinite(n) && n >= 0 &&
+        (key === 'avgComplexity' || Number.isInteger(n)))) {
+        reasons.push(`Missing or invalid comparable metrics for ${key}.`);
+      }
+    }
+  }
+  if (baseline && current &&
+      Number.isFinite(current.findingsCount) && Number.isFinite(baseline.findingsCount)) {
+    const findingsDelta = current.findingsCount - baseline.findingsCount;
+    metricDelta = { findingsDelta };
+
+    if (findingsDelta > 0) {
+      reasons.push(
+        `Hygiene findings regressed by +${findingsDelta} (baseline ${baseline.findingsCount} -> current ${current.findingsCount}).`,
+      );
+    }
+
+    if (
+      baseline.dependencyViolations !== undefined &&
+      current.dependencyViolations !== undefined
+    ) {
+      const depDelta = current.dependencyViolations - baseline.dependencyViolations;
+      metricDelta.dependencyViolationsDelta = depDelta;
+      if (depDelta > 0) {
+        reasons.push(`Dependency violations regressed by +${depDelta}.`);
+      }
+    }
+
+    if (
+      baseline.avgComplexity !== undefined &&
+      current.avgComplexity !== undefined
+    ) {
+      const compDelta = Number((current.avgComplexity - baseline.avgComplexity).toFixed(2));
+      metricDelta.avgComplexityDelta = compDelta;
+      if (compDelta > 0) {
+        reasons.push(`Average complexity regressed by +${compDelta}.`);
+      }
+    }
+  }
+
   return {
     status: reasons.length === 0 ? 'PASS' : 'REJECT',
     checks,
+    changedFiles: normalizedChanged,
     metricDelta,
     reasons,
   };

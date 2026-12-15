@@ -1,3 +1,4 @@
+import { applySourceFixes } from '@hygiene/shared-analyzers';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -347,16 +348,18 @@ export async function applyTsDeterministicFix(
   findings: Finding[],
 ): Promise<ApplyResult> {
   const resolvedRoot = path.resolve(rootDir);
-  const appliedIds: string[] = [];
-  const skippedIds: string[] = [];
-  const modifiedFiles = new Set<string>();
-  const notes: string[] = [];
+  const { appliedIds, skippedIds, modifiedFiles: edited, notes } = applySourceFixes(
+    resolvedRoot,
+    findings.filter((f) => f.ruleId === '@typescript-eslint/no-unnecessary-condition'),
+  );
+  const modifiedFiles = new Set(edited);
 
   const renameCandidates = findings.filter(
     (f) => f.autofixable && f.proposedAction === 'RENAME_TO_DOMAIN' && f.targets.length >= 2,
   );
   const deleteCandidates = findings.filter(
-    (f) => f.autofixable && f.proposedAction === 'DELETE' && Boolean(f.targets[0]?.symbol),
+    (f) => f.autofixable && f.ruleId !== '@typescript-eslint/no-unnecessary-condition' &&
+      f.proposedAction === 'DELETE' && Boolean(f.targets[0]?.symbol),
   );
 
   if (renameCandidates.length > 0 || deleteCandidates.length > 0) {

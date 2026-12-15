@@ -10,6 +10,7 @@ import {
   type StructureAction,
 } from '@hygiene/core';
 import {
+  applyLspFileRename,
   applyWorkspaceEdit,
   collectTargetFiles,
   computeDisconnectedSymbolComponents,
@@ -347,6 +348,24 @@ export async function analyzeGoStructureSignals(
   return { findings, warnings };
 }
 
+async function renameGoFile(client: LspClient, root: string, from: string, to: string) {
+  try {
+    return await applyLspFileRename(client, root, 'go', from, to);
+  } catch (error) {
+    // gopls v0.25 reports method-not-found for willRenameFiles. A simple
+    // file rename inside a Go package needs no import edits. Exclude hidden
+    // files and suffixes that might select a build target or a test file.
+    const plain = (file: string) => /^[a-zA-Z0-9]+\.go$/.test(path.basename(file));
+    if (!(error instanceof Error) || !/method not found.*WillRenameFiles/i.test(error.message) ||
+        path.dirname(from) !== path.dirname(to) || !plain(from) || !plain(to)) {
+      throw error;
+    }
+    return applyWorkspaceEdit({ documentChanges: [{
+      kind: 'rename', oldUri: pathToFileURL(from).href, newUri: pathToFileURL(to).href,
+    }] }, root);
+  }
+}
+
 export async function applyGoDeterministicFix(
   rootDir: string,
   findings: Finding[],
@@ -400,24 +419,10 @@ export async function applyGoDeterministicFix(
         }
 
         try {
-          lsp.openDocument?.(fromAbs, 'go');
-          const edit = await lsp.willRenameFiles([
-            {
-              oldUri: pathToFileURL(fromAbs).href,
-              newUri: pathToFileURL(toAbs).href,
-            },
-          ]);
-          for (const changed of applyWorkspaceEdit(edit, resolvedRoot)) {
-            modifiedFiles.add(changed);
-          }
-          if (fs.existsSync(fromAbs)) {
-            fs.mkdirSync(path.dirname(toAbs), { recursive: true });
-            fs.renameSync(fromAbs, toAbs);
-            modifiedFiles.add(normalizeToPosixPath(fromRel));
-            modifiedFiles.add(normalizeToPosixPath(toRel));
-          }
+          const changed = await renameGoFile(lsp, resolvedRoot, fromAbs, toAbs);
+          for (const file of changed) modifiedFiles.add(file);
           appliedIds.push(finding.id);
-          notes.push(`Renamed ${fromRel} -> ${toRel} via Go LSP.`);
+          notes.push(`Renamed ${fromRel} -> ${toRel} in Go workspace.`);
         } catch (err) {
           skippedIds.push(finding.id);
           notes.push(

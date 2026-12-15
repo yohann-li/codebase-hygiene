@@ -227,7 +227,6 @@ function parseIstanbulCoverage(
   if (!parsed.success) return undefined;
 
   const map: RuntimeStatsMap = {};
-  const zeroBranchLines = new Set<string>();
 
   for (const [keyPath, fileCov] of Object.entries(parsed.data)) {
     const relPath =
@@ -253,9 +252,7 @@ function parseIstanbulCoverage(
         const count = fileCov.s[id];
         if (count === undefined) continue;
         const lineKey = `${relPath}:${loc.start.line}`;
-        if (!zeroBranchLines.has(lineKey)) {
-          mergeMax(map, lineKey, count);
-        }
+        mergeMax(map, lineKey, count);
       }
     }
 
@@ -269,12 +266,7 @@ function parseIstanbulCoverage(
             branchMeta.locations?.[i]?.start.line ?? branchMeta.loc?.start.line;
           if (armLine === undefined) continue;
           const lineKey = `${relPath}:${armLine}`;
-          if (armCount === 0) {
-            zeroBranchLines.add(lineKey);
-            map[lineKey] = 0;
-          } else if (!zeroBranchLines.has(lineKey)) {
-            mergeMax(map, lineKey, armCount);
-          }
+          mergeMax(map, lineKey, armCount);
         }
       }
     }
@@ -298,7 +290,8 @@ function parseApmExport(
     const relPath =
       toRelativePosixPath(entry.filePath, resolvedRoot) ??
       normalizeToPosixPath(entry.filePath);
-    const hits = entry.hits30d ?? entry.count ?? 0;
+    const hits = entry.hits30d ?? entry.count;
+    if (hits === undefined) continue;
 
     if (entry.line !== undefined) {
       mergeMax(map, `${relPath}:${entry.line}`, hits);

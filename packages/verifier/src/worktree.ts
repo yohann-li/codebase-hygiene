@@ -38,16 +38,12 @@ export async function createWorktreeSandbox(
 export async function exportWorktreeDiff(
   sandbox: WorktreeSandbox,
 ): Promise<string> {
-  try {
-    await execFileAsync('git', ['add', '-N', '.'], {
-      cwd: sandbox.worktreePath,
-      timeout: 10000,
-    });
-  } catch {
-    // Ignore if nothing to intent-to-add
-  }
+  await execFileAsync('git', ['add', '-N', '.'], {
+    cwd: sandbox.worktreePath,
+    timeout: 10000,
+  });
 
-  const { stdout } = await execFileAsync('git', ['diff', 'HEAD'], {
+  const { stdout } = await execFileAsync('git', ['diff', '--binary', 'HEAD'], {
     cwd: sandbox.worktreePath,
     timeout: 15000,
     maxBuffer: 8 * 1024 * 1024,

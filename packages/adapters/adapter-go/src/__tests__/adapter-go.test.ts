@@ -366,4 +366,44 @@ func Run() int { return DoMisc() }
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('preserves both files when a rename target exists and LSP returns null', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rename-'));
+    try {
+      const targets = ['source.go', 'dest.go'].map((filePath) => ({ filePath }));
+      for (const { filePath } of targets) fs.writeFileSync(path.join(root, filePath), filePath);
+      const result = await applyGoDeterministicFix(root, [{
+        id: 'rename', language: 'go', pack: 'structure', scope: 'file', ruleId: 'rename',
+        targets, evidence: { staticSignals: [] }, confidence: 'high',
+        proposedAction: 'RENAME_TO_DOMAIN', autofixable: true,
+      }], () => createMockGoLsp());
+      expect(result).toMatchObject({ skippedIds: ['rename'], appliedIds: [], modifiedFiles: [] });
+      for (const { filePath } of targets) {
+        expect(fs.readFileSync(path.join(root, filePath), 'utf8')).toBe(filePath);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it('handles unsupported gopls file operations only for simple same-package moves', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'go-rename-'));
+    try {
+      fs.writeFileSync(path.join(root, 'source.go'), 'package demo\n');
+      for (const filePath of ['other/dest.go', 'dest_test.go', 'dest.go']) {
+        const result = await applyGoDeterministicFix(root, [{
+          id: 'r', language: 'go', pack: 'structure', scope: 'file', ruleId: 'rename',
+          targets: [{ filePath: 'source.go' }, { filePath }], evidence: { staticSignals: [] },
+          proposedAction: 'RENAME_TO_DOMAIN', confidence: 'high', autofixable: true,
+        }], () => ({
+          ...createMockGoLsp(),
+          async willRenameFiles() {
+            throw new Error('JSON RPC method not found: "WillRenameFiles" not yet implemented');
+          },
+        }));
+        expect(result.appliedIds).toEqual(filePath === 'dest.go' ? ['r'] : []);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

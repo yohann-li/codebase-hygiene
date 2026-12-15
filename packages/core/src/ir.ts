@@ -62,6 +62,17 @@ export const FindingEvidenceSchema = z.object({
 });
 export type FindingEvidence = z.infer<typeof FindingEvidenceSchema>;
 
+export const SourceFixSchema = z.object({
+  sourceHash: z.string().min(1),
+  sharedWith: z.array(z.string()).optional(),
+  edits: z.array(z.object({
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    text: z.string(),
+  })).min(1),
+});
+export type SourceFix = z.infer<typeof SourceFixSchema>;
+
 export const FindingSchema = z.object({
   id: z.string().min(1),
   language: z.string().min(1),
@@ -75,6 +86,7 @@ export const FindingSchema = z.object({
   confidence: ConfidenceSchema,
   rationale: z.string().optional(),
   autofixable: z.boolean(),
+  fix: SourceFixSchema.optional(),
 });
 
 export interface Finding<TAction extends string = string> {
@@ -90,6 +102,7 @@ export interface Finding<TAction extends string = string> {
   confidence: Confidence;
   rationale?: string;
   autofixable: boolean;
+  fix?: SourceFix;
 }
 
 export function normalizeToPosixPath(filePath: string): string {

@@ -9,6 +9,7 @@ import {
   type Finding,
   type StructureAction,
 } from '@hygiene/core';
+import { captureFix } from '@hygiene/shared-analyzers';
 
 const execAsync = promisify(exec);
 
@@ -99,6 +100,11 @@ export async function runTypescriptEslintCheck(
   }
 }
 
+interface EslintFix {
+  range: [number, number];
+  text: string;
+}
+
 export function parseEslintJson(
   rootDir: string,
   jsonText: string,
@@ -106,25 +112,50 @@ export function parseEslintJson(
   const findings: Finding<ControlFlowAction>[] = [];
   const files = JSON.parse(jsonText) as Array<{
     filePath: string;
+    source?: string;
     messages: Array<{
       ruleId: string | null;
       message: string;
       line?: number;
       endLine?: number;
-      fix?: unknown;
+      column?: number;
+      messageId?: string;
+      fix?: EslintFix;
+      suggestions?: Array<{ messageId?: string; fix?: EslintFix }>;
     }>;
   }>;
 
   for (const file of files) {
-    const relPath = normalizeToPosixPath(path.relative(rootDir, file.filePath));
+    const abs = path.resolve(rootDir, file.filePath);
+    const relPath = normalizeToPosixPath(path.relative(rootDir, abs));
+    let source = file.source;
     for (const msg of file.messages) {
       if (msg.ruleId !== '@typescript-eslint/no-unnecessary-condition') {
         continue;
       }
       const startLine = msg.line ?? 1;
       const endLine = msg.endLine ?? startLine;
+      const suggestion = msg.suggestions?.length === 1 ? msg.suggestions[0] : undefined;
+      const suggested = msg.messageId === 'neverOptionalChain' &&
+        suggestion?.messageId === 'suggestRemoveOptionalChain' ? suggestion.fix : undefined;
+      const edit = msg.fix ?? suggested;
+      if (edit && source === undefined && fs.existsSync(abs)) {
+        source = fs.readFileSync(abs, 'utf8');
+      }
+      let fix;
+      if (source !== undefined && edit?.range?.length === 2) {
+        const [start, end] = edit.range;
+        const token = source.slice(start, end);
+        const replacement = ['[', '('].includes(source[end] ?? '') ? '' : '.';
+        if (msg.fix || (token === '?.' && edit.text === replacement)) {
+          fix = captureFix(source, [{ start, end, text: edit.text }]);
+        }
+      }
       findings.push({
-        id: createFindingId(['control-flow', 'ts-eslint-unnecessary', relPath, startLine]),
+        id: createFindingId([
+          'control-flow', 'ts-eslint-unnecessary', relPath, startLine, msg.column,
+          JSON.stringify(fix?.edits),
+        ]),
         language: 'typescript',
         pack: 'control-flow',
         scope: 'ast-node',
@@ -137,7 +168,8 @@ export function parseEslintJson(
         proposedAction: 'DELETE',
         confidence: 'high',
         rationale: msg.message,
-        autofixable: Boolean(msg.fix),
+        autofixable: Boolean(fix),
+        fix,
       });
     }
   }

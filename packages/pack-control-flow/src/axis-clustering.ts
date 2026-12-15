@@ -127,7 +127,7 @@ export function clusterDiscriminantAxes(
       });
 
     findings.push({
-      id: createFindingId(['control-flow', 'axis-cluster', axis]),
+      id: createFindingId(['control-flow', 'axis-cluster', language, axis, JSON.stringify(targets)]),
       language,
       pack: 'control-flow',
       scope: 'ast-node',

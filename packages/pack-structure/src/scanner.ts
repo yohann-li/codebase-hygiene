@@ -82,6 +82,7 @@ export async function scanStructurePack(
 
   return {
     pack: 'structure',
+    paths,
     rootDir: resolvedRoot,
     generatedAt: new Date().toISOString(),
     findings: arbitrated.findings,

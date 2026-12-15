@@ -40,6 +40,28 @@ node apps/cli/dist/index.js verify --cwd /path/to/repo
 
 TypeScript is the default. The TypeScript adapter can also use ESLint, Knip, and dependency-cruiser installed in the target project. See the [Python adapter](packages/adapters/adapter-python/README.md) and [Go adapter](packages/adapters/adapter-go/README.md) for optional tools.
 
+## Running Gemini through Antigravity CLI
+
+The `--agent gemini` option has been removed. Use `--agent antigravity` and select a Gemini model with `--model`.
+
+Install acpx in the target project and sign in to Antigravity CLI. Check that `agy help acp` is available. To use the CLI's ACP server, merge this entry into your acpx configuration at `~/.acpx/config.json` or the target project's `.acpxrc.json`. A project configuration must be present in the Git checkout used for refactoring.
+
+```json
+{
+  "agents": {
+    "antigravity": { "argv": ["agy", "acp"] }
+  }
+}
+```
+
+Run the audit first. Use a model ID advertised by the ACP server. For example, the server can expose `gemini-4-neon` with reasoning effort configured separately.
+
+```bash
+node apps/cli/dist/index.js run --agent antigravity --model gemini-4-neon --cwd /path/to/repo
+```
+
+Review `candidateIds` and the findings. To execute selected changes in a temporary Git worktree, repeat the command with `--approve-ids ID1,ID2`, replacing the example IDs. The result contains a patch only after verification passes.
+
 ## MCP server
 
 Configure your MCP client to launch `node` with the absolute path to `apps/mcp-server/dist/index.js` as its argument. Set the working directory to the repository you want to scan. The server communicates over stdio.

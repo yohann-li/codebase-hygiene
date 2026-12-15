@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { applyRulePatches, DEFAULT_HYGIENE_CONFIG } from '@hygiene/core';
+import { arbitrateFindings, applyRulePatches, DEFAULT_HYGIENE_CONFIG } from '@hygiene/core';
 import { scanControlFlowPack } from '@hygiene/pack-control-flow';
 import { scanStructurePack } from '@hygiene/pack-structure';
 import type { LspClient, LspDocumentSymbol, LspLocation } from '@hygiene/shared-analyzers';
@@ -94,7 +94,7 @@ describe('@hygiene/adapter-python', () => {
       ruleId: 'ruff:F401',
       tier: 'A',
       proposedAction: 'DELETE',
-      autofixable: true,
+      autofixable: false,
     });
     expect(ruffFindings[1]).toMatchObject({
       ruleId: 'ruff:BLE001',
@@ -435,6 +435,128 @@ def compute_price(items, opts={}):
       });
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('opens potential importers before asking a language server for edits and references', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-import-'));
+    try {
+      const caller = path.join(root, 'caller.py');
+      fs.writeFileSync(caller, 'from source import hello\nhello()\n');
+      fs.writeFileSync(path.join(root, 'source.py'), 'def hello(): pass\n');
+      const opened = new Set<string>();
+      const factory = () => ({
+        ...createMockPythonLsp(),
+        openDocument(file: string) { opened.add(file); },
+        async willRenameFiles() {
+          if (!opened.has(caller)) return null;
+          return { changes: { [pathToFileURL(caller).href]: [{
+            range: { start: { line: 0, character: 5 }, end: { line: 0, character: 11 } },
+            newText: 'dest',
+          }] } };
+        },
+      });
+      await getPythonSymbolCallers(root, 'source.py', 'hello', [], factory);
+      expect(opened.has(caller)).toBe(true);
+      opened.clear();
+      await applyPythonDeterministicFix(root, [{
+        id: 'r', ruleId: 'rename', language: 'python', pack: 'structure', scope: 'file',
+        proposedAction: 'RENAME_TO_DOMAIN', confidence: 'high', autofixable: true,
+        evidence: { staticSignals: [] }, targets: [{ filePath: 'source.py' }, { filePath: 'dest.py' }],
+      }], factory);
+      expect(fs.readFileSync(caller, 'utf8')).toContain('from dest import hello');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves both files when a rename target exists and LSP returns null', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rename-'));
+    try {
+      const targets = ['source.py', 'dest.py'].map((filePath) => ({ filePath }));
+      for (const { filePath } of targets) fs.writeFileSync(path.join(root, filePath), filePath);
+      const result = await applyPythonDeterministicFix(root, [{
+        id: 'rename', language: 'python', pack: 'structure', scope: 'file', ruleId: 'rename',
+        targets, evidence: { staticSignals: [] }, confidence: 'high',
+        proposedAction: 'RENAME_TO_DOMAIN', autofixable: true,
+      }], () => createMockPythonLsp());
+      expect(result).toMatchObject({ skippedIds: ['rename'], appliedIds: [], modifiedFiles: [] });
+      for (const { filePath } of targets) {
+        expect(fs.readFileSync(path.join(root, filePath), 'utf8')).toBe(filePath);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('applies only the approved Ruff edit and skips stale or missing edits', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fix-'));
+    const file = path.join(root, 'a.py');
+    try {
+      const source = 'import os\nimport sys\n';
+      fs.writeFileSync(file, source);
+      const findings = parseRuffJson(root, JSON.stringify([1, 2].map((row) => ({
+        filename: file, code: 'F401', location: { row, column: 8 },
+        fix: { applicability: 'safe', edits: [{
+          location: { row, column: 1 }, end_location: { row: row + 1, column: 1 }, content: '',
+        }] },
+      }))));
+      expect(findings[0]!.id).not.toBe(findings[1]!.id);
+      const result = await applyPythonDeterministicFix(root, [findings[1]!]);
+      expect(result).toMatchObject({ appliedIds: [findings[1]!.id], modifiedFiles: ['a.py'] });
+      expect(fs.readFileSync(file, 'utf8')).toBe('import os\n');
+      const stale = await applyPythonDeterministicFix(root, [
+        findings[0]!, { ...findings[1]!, fix: undefined },
+      ]);
+      expect(stale.appliedIds).toEqual([]);
+      expect(stale.skippedIds).toHaveLength(2);
+      expect(stale.modifiedFiles).toEqual([]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('requires approval for every diagnostic sharing a Ruff import rewrite', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruff-'));
+    try {
+      const file = path.join(root, 'a.py');
+      const source = 'import os, sys\n';
+      fs.writeFileSync(file, source);
+      const findings = parseRuffJson(root, JSON.stringify([8, 12].map((column) => ({
+        filename: file, code: 'F401', location: { row: 1, column },
+        fix: { applicability: 'safe', edits: [{
+          location: { row: 1, column: 1 }, end_location: { row: 2, column: 1 }, content: '',
+        }] },
+      }))));
+      expect(arbitrateFindings(findings, DEFAULT_HYGIENE_CONFIG).findings).toHaveLength(2);
+      const partial = await applyPythonDeterministicFix(root, [findings[0]!]);
+      expect(partial.skippedIds).toEqual([findings[0]!.id]);
+      expect(fs.readFileSync(file, 'utf8')).toBe(source);
+      const all = await applyPythonDeterministicFix(root, findings);
+      expect(all.appliedIds).toEqual(findings.map((f) => f.id));
+      expect(fs.readFileSync(file, 'utf8')).toBe('');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it.each([['\n', '\r\n'], ['\r\n', '\n']])('maps Ruff ranges across Git line endings %j to %j', async (a, b) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruff-eol-'));
+    try {
+      const file = path.join(root, 'a.py');
+      const lines = ['import os', 'import sys', 'print(os.name)', ''];
+      fs.writeFileSync(file, lines.join(a));
+      const findings = parseRuffJson(root, JSON.stringify([{
+        filename: file, code: 'F401', location: { row: 2, column: 8 },
+        fix: { applicability: 'safe', edits: [{
+          location: { row: 2, column: 1 }, end_location: { row: 3, column: 1 }, content: '',
+        }] },
+      }]));
+      fs.writeFileSync(file, lines.join(b));
+      const result = await applyPythonDeterministicFix(root, findings);
+      expect(result.appliedIds).toEqual([findings[0]!.id]);
+      expect(fs.readFileSync(file, 'utf8')).toBe(['import os', 'print(os.name)', ''].join(b));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

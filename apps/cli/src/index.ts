@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import {
   AdapterRegistry,
   applyRulePatches,
+  generateLockRulePatches,
   loadHygieneConfig,
   renderJsonReport,
   renderMarkdownReport,
@@ -17,8 +18,8 @@ import { createPythonAdapter } from '@hygiene/adapter-python';
 import { createTypeScriptAdapter } from '@hygiene/adapter-ts';
 import { scanControlFlowPack } from '@hygiene/pack-control-flow';
 import { scanStructurePack } from '@hygiene/pack-structure';
-import { verifyChanges, type HygieneMetrics } from '@hygiene/verifier';
-import { runAutomatedPipeline, type AgentBackend } from '@hygiene/agent-runtime';
+import { measureScan, verifyChanges, type ScanBaseline } from '@hygiene/verifier';
+import { BACKENDS, runAutomatedPipeline, type AgentBackend } from '@hygiene/agent-runtime';
 
 const CONFIG_TEMPLATE = `import { defineConfig } from '@hygiene/core';
 
@@ -175,9 +176,9 @@ program
   .command('apply-deterministic')
   .description('Apply deterministic fixes (e.g., lossless moves/renames) for approved finding IDs')
   .requiredOption('--findings <path>', 'Path to JSON findings array or ScanReport')
-  .option('--ids <ids>', 'Comma-separated finding IDs to apply')
+  .requiredOption('--ids <ids>', 'Comma-separated finding IDs to apply')
   .option('--cwd <dir>', 'Target repository root directory', process.cwd())
-  .action(async (opts: { findings: string; ids?: string; cwd: string }) => {
+  .action(async (opts: { findings: string; ids: string; cwd: string }) => {
     const rootDir = path.resolve(opts.cwd);
     const loaded = await loadHygieneConfig(rootDir);
     const registry = buildRegistry(
@@ -185,12 +186,8 @@ program
       loaded.config.architecture.entryBoundaries,
     );
     const allFindings = loadFindingsFile(path.resolve(rootDir, opts.findings));
-    const selectedIds = opts.ids
-      ? new Set(opts.ids.split(',').map((s) => s.trim()).filter(Boolean))
-      : undefined;
-    const targetFindings = selectedIds
-      ? allFindings.filter((f) => selectedIds.has(f.id))
-      : allFindings;
+    const selectedIds = new Set(opts.ids.split(',').map((s) => s.trim()).filter(Boolean));
+    const targetFindings = allFindings.filter((f) => selectedIds.has(f.id));
 
     const results = [];
     for (const adapter of registry.list()) {
@@ -221,17 +218,21 @@ program
       const rootDir = path.resolve(opts.cwd);
       const loaded = await loadHygieneConfig(rootDir);
 
-      let baselineMetrics: HygieneMetrics | undefined;
+      let baselineMetrics: ScanBaseline | undefined;
       if (opts.baseline) {
         const raw = JSON.parse(
           fs.readFileSync(path.resolve(rootDir, opts.baseline), 'utf8'),
-        ) as HygieneMetrics | ScanReport;
+        ) as ScanBaseline | ScanReport;
+        if (!raw || typeof raw !== 'object') throw new Error('Invalid metrics baseline.');
         baselineMetrics =
           'findings' in raw
-            ? { findingsCount: raw.findings.length }
+            ? { findingsCount: raw.findings.length, pack: raw.pack, paths: raw.paths }
             : raw;
       }
 
+      const { config } = loaded;
+      const registry = buildRegistry(rootDir, config.architecture.entryBoundaries);
+      const { active: adapters, missing } = registry.resolveForLanguages(config.languages);
       const result = await verifyChanges({
         rootDir,
         config: loaded.config,
@@ -239,6 +240,13 @@ program
         approvedFiles: opts.scope.length > 0 ? opts.scope : undefined,
         autoDetectChangedFiles: true,
         baselineMetrics,
+        async collectCurrentMetrics(baseline) {
+          if (missing.length) throw new Error(`Missing adapters: ${missing.join(', ')}`);
+          return measureScan(baseline, opts.scope, {
+            'control-flow': (paths) => scanControlFlowPack({ rootDir, paths, config, adapters }),
+            structure: (paths) => scanStructurePack({ rootDir, paths, config, adapters }),
+          });
+        },
       });
 
       if (opts.format === 'json') {
@@ -274,13 +282,7 @@ program
     );
     const { active } = registry.resolveForLanguages(loaded.config.languages);
     const findings = loadFindingsFile(path.resolve(rootDir, opts.findings));
-    const patches = [];
-
-    for (const adapter of active) {
-      const generated = await adapter.generateLockRulesPatch(findings, rootDir);
-      patches.push(...generated);
-    }
-
+    const patches = await generateLockRulePatches(active, findings, rootDir);
     const appliedFiles = opts.apply ? applyRulePatches(rootDir, patches) : [];
 
     console.log(JSON.stringify({ applied: opts.apply, appliedFiles, patches }, null, 2));
@@ -292,7 +294,8 @@ program
   .option('--pack <pack>', 'Pack to run: control-flow | structure', 'control-flow')
   .option('--paths <paths...>', 'Target paths relative to cwd', [])
   .option('--dry-run', 'Run scan and arbitration only without invoking acpx', false)
-  .option('--agent <agent>', 'acpx backend: claude | codex | gemini', 'claude')
+  .addOption(new Option('--agent <agent>', 'acpx backend').choices([...BACKENDS]).default('claude'))
+  .option('--model <id>', 'Model ID advertised by the ACP backend')
   .option('--approve-ids <ids>', 'Comma-separated finding IDs approved for execution')
   .option('--approve-tier-a', 'Automatically approve all Tier A findings without read-only LLM audit', false)
   .option('--runtime-stats <path>', 'Optional runtime hits or coverage JSON file')
@@ -302,7 +305,8 @@ program
       pack: string;
       paths: string[];
       dryRun: boolean;
-      agent: string;
+      agent: AgentBackend;
+      model?: string;
       approveIds?: string;
       approveTierA: boolean;
       runtimeStats?: string;
@@ -323,7 +327,7 @@ program
       );
       const { active } = registry.resolveForLanguages(loaded.config.languages);
 
-      const approvedFindingIds = opts.approveIds
+      const approvedFindingIds = opts.approveIds !== undefined
         ? opts.approveIds
             .split(',')
             .map((s) => s.trim())
@@ -342,7 +346,8 @@ program
         paths: opts.paths,
         config: loaded.config,
         adapters: active,
-        agent: opts.agent as AgentBackend,
+        agent: opts.agent,
+        model: opts.model,
         dryRun: opts.dryRun,
         approvedFindingIds,
         selectApprovedIds,
@@ -350,6 +355,7 @@ program
       });
 
       console.log(JSON.stringify(result, null, 2));
+      if (result.verification?.status === 'REJECT') process.exitCode = 1;
     },
   );
 

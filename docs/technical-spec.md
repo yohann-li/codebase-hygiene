@@ -55,7 +55,7 @@
 | 维度 | 模式 A：独立 `acpx` 流水线（`apps/cli`） | 模式 B：用户自备 Coding Agent（MCP / CLI + Skills + Plugin） |
 | --- | --- | --- |
 | **典型场景** | 定时架构巡检、CI 自动化门禁、大仓库分批清债自动提 PR | 开发者日常交互式重构、单模块/单 PR 定向审计与清理 |
-| **执行大脑** | `acpx` 驱动的 Headless Agent（可切换 Claude Code / Codex / Gemini CLI） | 用户当前正在使用的 Claude Code / Cursor / Codex / VS Code / Copilot |
+| **执行大脑** | `acpx` 驱动的 Headless Agent（可切换 Claude Code / Codex / Antigravity CLI） | 用户当前正在使用的 Claude Code / Cursor / Codex / VS Code / Copilot |
 | **能力调用方式** | `acpx/flows` 编排直接调用核心 TypeScript 服务函数 | 用户 Agent 按 `SKILL.md` 调用粗粒度本地 `stdio` MCP 工具（或 CLI JSON 命令） |
 | **人工审批与护栏** | CLI 勾选审批清单 + `git worktree` 沙箱 + `verifier` | 对话框实时评审确认 + `hygiene_verify` 工具 + Plugin Lifecycle Hooks 硬门禁 |
 | **核心复用率** | 共享 100% 扫描器、适配器、IR、仲裁器、专家规范与验收门禁 | 共享 100% 扫描器、适配器、IR、仲裁器、专家规范与验收门禁 |

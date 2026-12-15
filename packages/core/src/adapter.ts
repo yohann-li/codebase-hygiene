@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { mergeRulePatches } from './lock-rules.js';
 import { normalizeToPosixPath, type Finding } from './ir.js';
 
 export type SupportedLanguage = 'typescript' | 'python' | 'go' | 'java';
@@ -32,7 +33,7 @@ export function applyRulePatches(rootDir: string, patches: RulePatch[]): string[
   const resolvedRoot = path.resolve(rootDir);
   const written: string[] = [];
 
-  for (const patch of patches) {
+  for (const patch of mergeRulePatches(patches)) {
     const outFile = path.resolve(resolvedRoot, patch.targetFile);
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.writeFileSync(outFile, patch.content, 'utf8');

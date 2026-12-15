@@ -164,7 +164,7 @@ rule:
     }
   });
 
-  it('parses Istanbul/Vitest coverage JSON and prioritizes 0-hit branch arms over executed statements', () => {
+  it('parses Istanbul/Vitest coverage JSON and retains positive evidence on a mixed branch line', () => {
     const tmpDir = path.resolve('/repo');
     const istanbulJson = {
       [path.join(tmpDir, 'src', 'auth.ts')]: {
@@ -190,7 +190,31 @@ rule:
     const stats = parseRuntimeStats(istanbulJson, tmpDir);
     expect(stats['src/auth.ts#verifyLegacyToken']).toBe(5);
     expect(stats['src/auth.ts:8']).toBe(5);
-    expect(stats['src/auth.ts:10']).toBe(0);
+    expect(stats['src/auth.ts:10']).toBe(5);
+  });
+
+  it('distinguishes missing APM counters from explicit zero', () => {
+    const stats = parseRuntimeStats([
+      { filePath: 'a.ts', line: 1 },
+      { filePath: 'a.ts', line: 2, count: 0 },
+    ]);
+    expect(stats).toEqual({ 'a.ts:2': 0 });
+    const findings = attachRuntimeStats([1, 2].map((line) => ({
+      id: String(line), language: 'typescript', pack: 'control-flow', scope: 'ast-node',
+      ruleId: 'legacy', targets: [{ filePath: 'a.ts', startLine: line }],
+      evidence: { staticSignals: [] }, tier: 'B', proposedAction: 'OBSERVE_FIRST',
+      confidence: 'medium', autofixable: false,
+    })), stats);
+    expect(findings[0]).toMatchObject({ tier: 'B', proposedAction: 'OBSERVE_FIRST' });
+    expect(findings[1]).toMatchObject({ tier: 'A', proposedAction: 'DELETE' });
+  });
+
+  it('counts independent commits in coupling denominators', () => {
+    const log = '---COMMIT---\na\nb\n'.repeat(3) + '---COMMIT---\na\n---COMMIT---\nb\n'.repeat(7);
+    expect(parseCoChangeLog(log, { minScore: 0 })[0]).toMatchObject({
+      totalCommitsA: 10, totalCommitsB: 10, coChangeScore: 0.3,
+    });
+    expect(parseCoChangeLog(log)).toEqual([]);
   });
 
   it('promotes QUARANTINE_ACL with 0 APM hits to Tier A DELETE and protects active overdue tags', () => {

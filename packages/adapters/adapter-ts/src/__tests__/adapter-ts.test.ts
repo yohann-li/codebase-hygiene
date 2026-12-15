@@ -18,6 +18,7 @@ describe('@hygiene/adapter-ts', () => {
     const json = JSON.stringify([
       {
         filePath: path.join(rootDir, 'src', 'billing.ts'),
+        source: 'a'.repeat(30),
         messages: [
           {
             ruleId: '@typescript-eslint/no-unnecessary-condition',
@@ -43,6 +44,21 @@ describe('@hygiene/adapter-ts', () => {
       autofixable: true,
       targets: [{ filePath: 'src/billing.ts', startLine: 14, endLine: 14 }],
     });
+  });
+
+  it('accepts only an unambiguous optional-chain suggestion from typescript-eslint', () => {
+    const root = path.resolve('/repo');
+    const suggestion = { messageId: 'suggestRemoveOptionalChain', fix: { range: [1, 3], text: '.' } };
+    const findings = parseEslintJson(root, JSON.stringify([{
+      filePath: path.join(root, 'a.ts'), source: 's?.trim()',
+      messages: [[suggestion], [suggestion, suggestion], [{ ...suggestion, messageId: 'other' }]]
+        .map((suggestions) => ({
+          message: 'redundant', ruleId: '@typescript-eslint/no-unnecessary-condition',
+          messageId: 'neverOptionalChain', suggestions,
+        })),
+    }]));
+    expect(findings.map((f) => f.autofixable)).toEqual([true, false, false]);
+    expect(findings[0]?.fix?.edits).toEqual([{ start: 1, end: 3, text: '.' }]);
   });
 
   it('parses knip unused files and dependency-cruiser boundary/cycle violations', () => {
@@ -312,6 +328,34 @@ ignore:
       });
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('applies only the approved ESLint edit and skips stale or missing edits', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fix-'));
+    const file = path.join(root, 'a.ts');
+    try {
+      const source = 'a?.x; b?.x;';
+      fs.writeFileSync(file, source);
+      const findings = parseEslintJson(root, JSON.stringify([{
+        filePath: file,
+        messages: [1, 7].map((offset) => ({
+          ruleId: '@typescript-eslint/no-unnecessary-condition', line: 1, message: 'redundant',
+          fix: { range: [offset, offset + 1], text: '' },
+        })),
+      }]));
+      expect(findings[0]!.id).not.toBe(findings[1]!.id);
+      const result = await applyTsDeterministicFix(root, [findings[1]!]);
+      expect(result).toMatchObject({ appliedIds: [findings[1]!.id], modifiedFiles: ['a.ts'] });
+      expect(fs.readFileSync(file, 'utf8')).toBe('a?.x; b.x;');
+      const stale = await applyTsDeterministicFix(root, [
+        findings[0]!, { ...findings[1]!, fix: undefined },
+      ]);
+      expect(stale.appliedIds).toEqual([]);
+      expect(stale.skippedIds).toHaveLength(2);
+      expect(stale.modifiedFiles).toEqual([]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

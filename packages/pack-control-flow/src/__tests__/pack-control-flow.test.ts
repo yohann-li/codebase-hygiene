@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_HYGIENE_CONFIG } from '@hygiene/core';
 import { createTypeScriptAdapter } from '@hygiene/adapter-ts';
-import { scanControlFlowPack } from '../index.js';
+import { clusterDiscriminantAxes, scanControlFlowPack } from '../index.js';
 
 describe('@hygiene/pack-control-flow', () => {
   it('scans TS fixtures for legacy branches, nested ternary, silent catch, fallback, and 3-file axis clustering', async () => {
@@ -303,6 +303,25 @@ export function parseActiveBridge(payload: unknown) {
       expect(activeBridge?.evidence.staticSignals).toContain('runtime-still-active');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('identifies clusters by language and stable target group', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'axis-'));
+    try {
+      const files = ['a', 'b', 'c', 'd'].map((name) => {
+        const file = path.join(root, name);
+        fs.writeFileSync(file, 'if status == "open":');
+        return file;
+      });
+      const id = (lang: string, group: string[]) =>
+        clusterDiscriminantAxes(root, group, 3, lang).findings[0]!.id;
+      const group = files.slice(0, 3);
+      expect(id('python', group)).not.toBe(id('typescript', group));
+      expect(id('python', group)).not.toBe(id('python', files.slice(1)));
+      expect(id('python', group)).toBe(id('python', [...group].reverse()));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

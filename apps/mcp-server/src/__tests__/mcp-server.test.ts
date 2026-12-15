@@ -111,6 +111,26 @@ export function e() { return 5; }
       const verifyText = (verifyRes.content as Array<{ type: string; text: string }>)[0]!.text;
       const verifyPayload = JSON.parse(verifyText) as { status: string };
       expect(verifyPayload.status).toBe('PASS');
+      for (const findingsCount of [0, cfReport.findings.length]) {
+        const response = await client.callTool({
+          name: 'hygiene_verify',
+          arguments: { scope: ['src/utils.ts'], baselineMetrics: { findingsCount } },
+        });
+        const payload = JSON.parse((response.content as { text: string }[])[0]!.text);
+        expect(payload.status).toBe(findingsCount ? 'PASS' : 'REJECT');
+        expect(payload.metricDelta.findingsDelta).toBe(cfReport.findings.length - findingsCount);
+      }
+
+      const other = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-other-'));
+      try {
+        const response = await client.callTool({
+          name: 'hygiene_apply_deterministic',
+          arguments: { rootDir: other, findingIds: [JSON.parse(cfText).findings[0].id] },
+        });
+        expect(JSON.parse((response.content as { text: string }[])[0]!.text)).toEqual([]);
+      } finally {
+        fs.rmSync(other, { recursive: true, force: true });
+      }
     } finally {
       await client.close();
       await server.close();
@@ -126,7 +146,7 @@ export function e() { return 5; }
     fs.writeFileSync(
       path.join(tmpDir, 'hygiene.config.json'),
       JSON.stringify({
-        languages: ['python', 'go'],
+        languages: ['typescript', 'python', 'go'],
         verification: {
           typecheckCmd: 'node -e "process.exit(0)"',
           testCmd: 'node -e "process.exit(0)"',
@@ -200,6 +220,20 @@ export function e() { return 5; }
       };
       expect(lockPayload.patches.some((p) => p.tool === 'ruff')).toBe(true);
       expect(lockPayload.patches.some((p) => p.tool === 'golangci-lint')).toBe(true);
+      const file = path.join(tmpDir, '.ls-lint.yml');
+      fs.writeFileSync(file, 'ls:\n  src:\n    .dir: custom\nignore: [local]\n');
+      let first = '';
+      for (const apply of [false, true, true]) {
+        const response = await client.callTool({ name: 'hygiene_lock_rules', arguments: { apply } });
+        const payload = JSON.parse((response.content as { text: string }[])[0]!.text);
+        const patches = payload.patches.filter((p: { tool: string }) => p.tool === 'ls-lint');
+        expect(patches).toHaveLength(1);
+        for (const value of ['custom', 'local', '.py:', '.go:', '.ts:', 'vendor', '.venv', 'dist']) {
+          expect(patches[0].content).toContain(value);
+        }
+        first ||= patches[0].content;
+        if (apply) expect(fs.readFileSync(file, 'utf8')).toBe(first);
+      }
     } finally {
       await client.close();
       await server.close();

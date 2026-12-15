@@ -63,11 +63,11 @@ function hasRuleOfThreeEvidence(finding: Finding): boolean {
 }
 
 function hasCohesionSplitEvidence(finding: Finding): boolean {
-  return finding.evidence.staticSignals.some((signal) =>
-    /disconnected-components\s*[:=]\s*[2-9]|co-change-split|symbol-components\s*[:=]\s*[2-9]/i.test(
-      signal,
-    ),
-  );
+  return finding.evidence.staticSignals.some((signal) => {
+    if (/co-change-split/i.test(signal)) return true;
+    const match = signal.match(/(?:disconnected|symbol)-components\s*[:=]\s*(\d+)\b/i);
+    return match !== null && Number(match[1]) >= 2;
+  });
 }
 
 export interface ArbitrationResult {
@@ -120,6 +120,12 @@ export function arbitrateFindings(
     const existing = bySpan.get(key);
     if (!existing) {
       bySpan.set(key, finding);
+      continue;
+    }
+
+    // Multiple lint diagnostics can have independent edits on the same line.
+    if (existing.fix && finding.fix && existing.id !== finding.id) {
+      bySpan.set(`${key}:${finding.id}`, finding);
       continue;
     }
 

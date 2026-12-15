@@ -10,6 +10,7 @@ export interface ScanSummary {
 
 export interface ScanReport {
   pack: PackType;
+  paths?: string[];
   rootDir: string;
   generatedAt: string;
   findings: Finding[];

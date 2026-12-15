@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   applyWorkspaceEdit,
   computeDisconnectedSymbolComponents,
@@ -217,5 +217,40 @@ describe('@hygiene/shared-analyzers StdioLspClient', () => {
       ['a_one', 'a_two'],
       ['b_one', 'b_two'],
     ]);
+  });
+
+  it('preflights rename options and rolls back preceding edits on write failure', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-'));
+    const [a, b, c] = ['a', 'b', 'c'].map((name) => path.join(root, name)) as [string, string, string];
+    try {
+      for (const file of [a, b, c]) fs.writeFileSync(file, file);
+      const rename = { kind: 'rename' as const, oldUri: a, newUri: b };
+      const start = { line: 0, character: 0 };
+      const changes = { [c]: [{ range: { start, end: start }, newText: 'edit' }] };
+      expect(() => applyWorkspaceEdit({ changes, documentChanges: [rename] }, root)).toThrow();
+      expect(fs.readFileSync(c, 'utf8')).toBe(c);
+      expect(applyWorkspaceEdit({ documentChanges: [
+        { ...rename, options: { ignoreIfExists: true } },
+      ] }, root)).toEqual([]);
+      const overwrite = { ...rename, options: { overwrite: true, ignoreIfExists: true } };
+      vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw new Error('busy'); });
+      expect(() => applyWorkspaceEdit({ changes, documentChanges: [overwrite] }, root)).toThrow('busy');
+      expect(fs.readFileSync(c, 'utf8')).toBe(c);
+      expect(fs.readFileSync(b, 'utf8')).toBe(b);
+      const destination = path.join(root, 'subdir', 'd');
+      vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => { throw new Error('full'); });
+      expect(() => applyWorkspaceEdit({ documentChanges: [
+        overwrite,
+        { kind: 'rename', oldUri: b, newUri: destination },
+        { textDocument: { uri: c }, edits: changes[c]! },
+      ] }, root)).toThrow('full');
+      for (const file of [a, b, c]) expect(fs.readFileSync(file, 'utf8')).toBe(file);
+      expect(fs.existsSync(path.dirname(destination))).toBe(false);
+      applyWorkspaceEdit({ documentChanges: [overwrite] }, root);
+      expect(fs.readFileSync(b, 'utf8')).toBe(a);
+    } finally {
+      vi.restoreAllMocks();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

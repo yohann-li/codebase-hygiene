@@ -90,7 +90,7 @@ export function parseCoChangeLog(
         .map((line) => normalizeToPosixPath(line.trim()))
         .filter((line) => line.length > 0),
     )
-    .filter((files) => files.length >= 2 && files.length <= maxFilesPerCommit);
+    .filter((files) => files.length > 0 && files.length <= maxFilesPerCommit);
 
   const fileCommitCounts = new Map<string, number>();
   const pairCounts = new Map<string, number>();

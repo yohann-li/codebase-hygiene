@@ -143,4 +143,15 @@ describe('@hygiene/core', () => {
     expect(renderMarkdownReport(report)).toContain('det-delete');
     expect(JSON.parse(renderJsonReport(report)).summary.total).toBe(1);
   });
+
+  it.each([0, 1, 2, 9, 10, 19, 100])('compares the full component count %i', (n) => {
+    for (const key of ['disconnected-components', 'symbol-components']) {
+      const result = arbitrateFindings([{
+        id: 'split', pack: 'structure', language: 'go', scope: 'file', ruleId: 'split',
+        targets: [{ filePath: 'a.go' }], evidence: { staticSignals: [key + ':' + n] },
+        proposedAction: 'SPLIT_BY_COHESION', confidence: 'high', autofixable: false,
+      }], DEFAULT_HYGIENE_CONFIG);
+      expect(result.findings).toHaveLength(n >= 2 ? 1 : 0);
+    }
+  });
 });

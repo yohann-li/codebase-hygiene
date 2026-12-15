@@ -10,6 +10,15 @@ import { detectGitChangedFiles, verifyChanges } from '../index.js';
 const execFileAsync = promisify(execFile);
 
 describe('@hygiene/verifier', () => {
+  it.each([undefined, { findingsCount: 0 }])('rejects incomplete current metrics %j', async (currentMetrics) => {
+    const result = await verifyChanges({
+      rootDir: process.cwd(), config: DEFAULT_HYGIENE_CONFIG, skipCommands: true,
+      baselineMetrics: { findingsCount: 0, avgComplexity: 1 }, currentMetrics,
+    });
+    expect(result.status).toBe('REJECT');
+    expect(result.reasons.join()).toContain('metrics');
+  });
+
   it('passes when scope and metric deltas are valid', async () => {
     const res = await verifyChanges({
       rootDir: process.cwd(),

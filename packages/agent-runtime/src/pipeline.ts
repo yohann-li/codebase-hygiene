@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { generateLockRulePatches, normalizeToPosixPath } from '@hygiene/core';
 import type {
   ApplyResult,
   Finding,
@@ -14,7 +15,6 @@ import { loadSkillMarkdown } from '@hygiene/skills';
 import {
   cleanupWorktreeSandbox,
   createWorktreeSandbox,
-  detectGitChangedFiles,
   exportWorktreeDiff,
   verifyChanges,
   type VerificationResult,
@@ -28,6 +28,7 @@ export interface PipelineOptions {
   config: HygieneConfig;
   adapters: LanguageAdapter[];
   agent?: AgentBackend;
+  model?: string;
   dryRun?: boolean;
   approvedFindingIds?: string[];
   selectApprovedIds?: (report: ScanReport) => Promise<string[]>;
@@ -40,6 +41,8 @@ export interface PipelineResult {
   dryRun: boolean;
   scanReport: ScanReport;
   postScanReport?: ScanReport;
+  candidateIds?: string[];
+  auditSummary?: string;
   approvedIds: string[];
   deterministicApply?: ApplyResult;
   verification?: VerificationResult;
@@ -78,6 +81,11 @@ export async function runAutomatedPipeline(
   options: PipelineOptions,
 ): Promise<PipelineResult> {
   const resolvedRoot = path.resolve(options.rootDir);
+  // Keep absolute input paths relative to the checkout when scanning the worktree.
+  options = {
+    ...options,
+    paths: options.paths?.map((p) => path.isAbsolute(p) ? path.relative(resolvedRoot, p) || '.' : p),
+  };
   const runner = options.runner ?? new AcpxAgentRunner();
   const agent = options.agent ?? 'claude';
   const notes: string[] = [];
@@ -102,10 +110,6 @@ export async function runAutomatedPipeline(
     };
   }
 
-  let candidateIds = scanReport.findings
-    .filter((f) => f.tier === 'A')
-    .map((f) => f.id);
-
   if (
     scanReport.findings.length > 0 &&
     !options.approvedFindingIds &&
@@ -114,24 +118,32 @@ export async function runAutomatedPipeline(
     const audit = await runner.runReadOnlyAudit({
       cwd: resolvedRoot,
       agent,
+      model: options.model,
       pack: options.pack,
       skillMarkdown,
       config: options.config,
       findings: scanReport.findings,
     });
-    candidateIds = audit.approvedCandidateIds;
+    const candidates = new Set(audit.approvedCandidateIds);
+    return {
+      pack: options.pack,
+      dryRun: false,
+      scanReport,
+      candidateIds: scanReport.findings.filter((f) => candidates.has(f.id)).map((f) => f.id),
+      auditSummary: audit.summaryMarkdown,
+      approvedIds: [],
+      lockRulePatches: [],
+      notes: ['Read-only audit complete. Explicit approval required before execution.'],
+    };
   }
 
   // Stage 4: Approval Gate
-  const approvedIds = options.approvedFindingIds
-    ? options.approvedFindingIds
-    : options.selectApprovedIds
-      ? await options.selectApprovedIds(scanReport)
-      : candidateIds;
-
-  const approvedSet = new Set(approvedIds);
+  const approvedSet = new Set(
+    options.approvedFindingIds ?? await options.selectApprovedIds?.(scanReport) ?? [],
+  );
   const approvedFindings = scanReport.findings.filter((f) => approvedSet.has(f.id));
 
+  const approvedIds = approvedFindings.map((f) => f.id);
   if (approvedFindings.length === 0) {
     notes.push('No findings approved for execution.');
     return {
@@ -176,6 +188,7 @@ export async function runAutomatedPipeline(
       await runner.runRefactorInSandbox({
         worktreeCwd: sandbox.worktreePath,
         agent,
+        model: options.model,
         pack: options.pack,
         skillMarkdown,
         config: options.config,
@@ -183,35 +196,50 @@ export async function runAutomatedPipeline(
       });
     }
 
-    const changedFiles = await detectGitChangedFiles(sandbox.worktreePath);
+    const initialDiff = await exportWorktreeDiff(sandbox);
     const approvedFiles = Array.from(
       new Set(approvedFindings.flatMap((f) => f.targets.map((t) => t.filePath))),
     );
 
     // Stage 6: Deterministic Verification + Post-Scan Metric Delta in sandbox
-    const postScanReport = await runPackScan(sandbox.worktreePath, options, false);
+    let postScanReport: ScanReport | undefined;
 
     const verification = await verifyChanges({
       rootDir: sandbox.worktreePath,
       config: options.config,
-      changedFiles,
+      autoDetectChangedFiles: true,
+      requireGit: true,
       approvedFiles,
       baselineMetrics: { findingsCount: scanReport.findings.length },
-      currentMetrics: { findingsCount: postScanReport.findings.length },
+      async collectCurrentMetrics() {
+        postScanReport = await runPackScan(sandbox.worktreePath, options, false);
+        return { findingsCount: postScanReport.findings.length };
+      },
     });
+
+    const finalDiff = await exportWorktreeDiff(sandbox);
+    if (!finalDiff) verification.reasons.push('No changes to export.');
+    if (initialDiff !== finalDiff) verification.reasons.push('Patch changed during verification.');
+    const changed = new Set(verification.changedFiles);
+    const applied = new Set(deterministicApply.appliedIds);
+    const skipped = new Set(deterministicApply.skippedIds);
+    const incomplete = approvedFindings.filter((finding) => {
+      if (finding.autofixable && (!applied.has(finding.id) || skipped.has(finding.id))) return true;
+      return !finding.targets.some((target) => changed.has(normalizeToPosixPath(target.filePath)));
+    });
+    if (incomplete.length) {
+      verification.reasons.push(`Approved changes not applied: ${incomplete.map((f) => f.id).join(', ')}.`);
+    }
+    if (verification.reasons.length) verification.status = 'REJECT';
 
     // Stage 7: Export verified patch & lock CI Fitness Rules
     let diffPatch: string | undefined;
-    const lockRulePatches: RulePatch[] = [];
+    let lockRulePatches: RulePatch[] = [];
     if (verification.status === 'PASS') {
-      diffPatch = await exportWorktreeDiff(sandbox);
-      for (const adapter of options.adapters) {
-        const patches = await adapter.generateLockRulesPatch(
-          approvedFindings,
-          sandbox.worktreePath,
-        );
-        lockRulePatches.push(...patches);
-      }
+      diffPatch = finalDiff;
+      lockRulePatches = await generateLockRulePatches(
+        options.adapters, approvedFindings, sandbox.worktreePath,
+      );
     } else {
       notes.push('Verification rejected changes; CI rule patches withheld.');
     }

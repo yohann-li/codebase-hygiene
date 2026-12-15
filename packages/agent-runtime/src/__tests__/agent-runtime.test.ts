@@ -5,8 +5,11 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_HYGIENE_CONFIG } from '@hygiene/core';
+import { createGoAdapter } from '@hygiene/adapter-go';
+import { createPythonAdapter } from '@hygiene/adapter-python';
 import { createTypeScriptAdapter } from '@hygiene/adapter-ts';
 import {
+  AcpxAgentRunner,
   parseAcpxNdjson,
   runAutomatedPipeline,
   type AgentRunner,
@@ -67,6 +70,77 @@ describe('@hygiene/agent-runtime', () => {
     const plain = parseAcpxNdjson('Plain markdown summary');
     expect(plain.summaryText).toBe('Plain markdown summary');
     expect(plain.approvedIds).toEqual([]);
+  });
+
+  it.each([
+    ['', []],
+    ['ordinary prose', []],
+    ['{"approvedIds":[]}', []],
+    ['{"approvedIds":["one"]}\n{"error":"failed"}', []],
+    ['{"type":"error","approvedIds":["one"]}', []],
+    ['{"approvedIds":["one","unknown"]}', ['one']],
+  ] as const)('never falls back to all Tier A for %s', async (stdout, expected) => {
+    const runner = new AcpxAgentRunner(async () => stdout);
+    const audit = await runner.runReadOnlyAudit({
+      cwd: process.cwd(), agent: 'codex', pack: 'control-flow', skillMarkdown: '',
+      config: TEST_CONFIG,
+      findings: ['one', 'two'].map((id) => ({
+        id, language: 'typescript', pack: 'control-flow', scope: 'file', ruleId: 'test',
+        targets: [{ filePath: 'a.ts' }], evidence: { staticSignals: [] },
+        tier: 'A', confidence: 'high', autofixable: false,
+      })),
+    });
+    expect(audit.approvedCandidateIds).toEqual(expected);
+  });
+
+  it('assembles ACP agent messages, ignoring tool output and thoughts', () => {
+    const update = (sessionUpdate: string, text: string, messageId: string) => JSON.stringify({
+      jsonrpc: '2.0', method: 'session/update',
+      params: { update: { sessionUpdate, messageId, content: { type: 'text', text } } },
+    });
+    const stream = [
+      update('agent_message_chunk', 'Reviewing', 'first'),
+      update('agent_thought_chunk', '{"approvedIds":["thought"]}', 'thought'),
+      update('agent_message_chunk', '{"text":"OK",', 'final'),
+      update('agent_message_chunk', '"approvedIds":["one"]}', 'final'),
+      JSON.stringify({ jsonrpc: '2.0', id: 2, result: { stopReason: 'end_turn' } }),
+    ].join('\n');
+    expect(parseAcpxNdjson(stream)).toEqual({ summaryText: 'OK', approvedIds: ['one'], errors: [] });
+    expect(parseAcpxNdjson(stream.replace('end_turn', 'cancelled')).errors).not.toEqual([]);
+  });
+
+  it('passes the Antigravity model to both stages and reports only the ACP error', async () => {
+    const calls: string[] = [];
+    const runner = new AcpxAgentRunner(async (_cwd, agent, mode, _prompt, _timeout, model) => {
+      calls.push([agent, mode, model].join('/'));
+      throw Object.assign(new Error('raw process output'), {
+        stdout: '{"jsonrpc":"2.0","error":{"code":-32603,"message":"Model unavailable"}}',
+      });
+    });
+    const request = {
+      agent: 'antigravity' as const, model: 'gemini-4-neon', config: TEST_CONFIG,
+      skillMarkdown: '', pack: 'control-flow' as const,
+    };
+    await expect(runner.runReadOnlyAudit({ ...request, cwd: '.', findings: [] }))
+      .rejects.toThrow('acpx antigravity audit failed: Model unavailable');
+    await expect(runner.runRefactorInSandbox({ ...request, worktreeCwd: '.', approvedFindings: [] }))
+      .rejects.toThrow('acpx antigravity refactor failed: Model unavailable');
+    expect(calls).toEqual(['antigravity/audit/gemini-4-neon', 'antigravity/refactor/gemini-4-neon']);
+  });
+
+  it('keeps orchestration instructions out of the audit and surfaces permission denials', async () => {
+    let received = '';
+    const runner = new AcpxAgentRunner(async (_cwd, _agent, _mode, prompt) => {
+      received = prompt;
+      throw Object.assign(new Error('process failed'), { code: 5, stdout: '' });
+    });
+    await expect(runner.runReadOnlyAudit({
+      cwd: '.', agent: 'antigravity', config: TEST_CONFIG, pack: 'control-flow', findings: [],
+      skillMarkdown: '## Mandatory Execution Order\nRescan\n## Audit Tiers\nReview A',
+    })).rejects.toThrow(/permission denied/i);
+    expect(received).toContain('Review A');
+    expect(received).not.toContain('Rescan');
+    expect(received).toContain('Do not use tools');
   });
 
   it('supports dryRun without invoking runner or mutating worktrees', async () => {
@@ -156,6 +230,7 @@ describe('@hygiene/agent-runtime', () => {
         paths: ['src'],
         config: TEST_CONFIG,
         adapters: [adapter],
+        selectApprovedIds: async (report) => report.findings.map((f) => f.id),
         runner,
       });
 
@@ -205,6 +280,7 @@ describe('@hygiene/agent-runtime', () => {
         paths: ['src'],
         config: TEST_CONFIG,
         adapters: [adapter],
+        selectApprovedIds: async (report) => report.findings.map((f) => f.id),
         runner,
       });
 
@@ -260,6 +336,7 @@ describe('@hygiene/agent-runtime', () => {
         paths: ['src'],
         config: TEST_CONFIG,
         adapters: [adapter],
+        selectApprovedIds: async (report) => report.findings.map((f) => f.id),
         runner,
       });
 
@@ -268,6 +345,139 @@ describe('@hygiene/agent-runtime', () => {
       expect(res.lockRulePatches).toEqual([]);
     } finally {
       fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('returns candidates for review and respects explicit empty approval', async () => {
+    const rootDir = await initTempGitRepo();
+    try {
+      const options = {
+        rootDir, pack: 'control-flow' as const, config: TEST_CONFIG,
+        adapters: [createTypeScriptAdapter({ rootDir, enableExternalClis: false })],
+        runner: {
+          async runReadOnlyAudit(req) {
+            return {
+              rawOutput: '', summaryMarkdown: 'review',
+              approvedCandidateIds: [req.findings[0]!.id, 'unknown'],
+            };
+          },
+          async runRefactorInSandbox() { throw new Error('unapproved'); },
+        } satisfies AgentRunner,
+      };
+      const report = await runAutomatedPipeline(options);
+      expect(report.candidateIds).toEqual([report.scanReport.findings[0]!.id]);
+      expect(report.approvedIds).toEqual([]);
+      for (const approval of [{ approvedFindingIds: [] }, { selectApprovedIds: async () => [] }]) {
+        expect((await runAutomatedPipeline({ ...options, ...approval })).approvedIds).toEqual([]);
+      }
+      expect(fs.existsSync(path.join(rootDir, '.hygiene-worktrees'))).toBe(false);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['other.ts', 'service.ts', 'new.ts'])('rechecks test command writes to %s', async (file) => {
+    const rootDir = await initTempGitRepo();
+    try {
+      const result = await runAutomatedPipeline({
+        rootDir, pack: 'control-flow', paths: ['src'],
+        config: {
+          ...TEST_CONFIG,
+          verification: {
+            typecheckCmd: '',
+            testCmd: `node -e "require('fs').writeFileSync('src/${file}', 'try {} catch {}\\ntry {} catch {}')"`,
+          },
+        },
+        adapters: [createTypeScriptAdapter({ rootDir, enableExternalClis: false })],
+        selectApprovedIds: async (r) => r.findings.map((f) => f.id),
+        runner: {
+          async runReadOnlyAudit() { throw new Error('already approved'); },
+          async runRefactorInSandbox({ worktreeCwd }) {
+            fs.writeFileSync(path.join(worktreeCwd, 'src/service.ts'), 'export const a = 1;');
+            return { rawOutput: '', changedFiles: ['src/service.ts'] };
+          },
+        },
+      });
+      expect(result.verification?.status).toBe('REJECT');
+      expect(result.verification?.metricDelta?.findingsDelta).toBeGreaterThan(0);
+      if (file !== 'service.ts') expect(result.verification?.reasons.join()).toContain(file);
+      expect(result.diffPatch).toBeUndefined();
+      expect(result.lockRulePatches).toEqual([]);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([true, false])('rejects a skipped edit even with other changes (%s)', async (mixed) => {
+    const rootDir = await initTempGitRepo();
+    try {
+      const adapter = createTypeScriptAdapter({ rootDir, enableExternalClis: false });
+      adapter.scanControlFlow = async () => [{
+        id: 'missing', language: 'typescript', pack: 'control-flow', scope: 'ast-node',
+        ruleId: '@typescript-eslint/no-unnecessary-condition', targets: [{ filePath: 'src/service.ts' }],
+        evidence: { staticSignals: [] }, proposedAction: 'DELETE', confidence: 'high', autofixable: true,
+      }];
+      if (mixed) {
+        const scan = adapter.scanControlFlow;
+        adapter.scanControlFlow = async () => [...await scan(rootDir, []), {
+          id: 'manual', language: 'typescript', pack: 'control-flow', scope: 'ast-node',
+          ruleId: 'manual', targets: [{ filePath: 'src/service.ts', startLine: 2 }],
+          evidence: { staticSignals: [] }, confidence: 'high', autofixable: false,
+        }];
+      }
+      const result = await runAutomatedPipeline({
+        rootDir, pack: 'control-flow', config: TEST_CONFIG, adapters: [adapter],
+        approvedFindingIds: ['missing', 'manual'],
+        runner: {
+          async runReadOnlyAudit() { throw new Error('already approved'); },
+          async runRefactorInSandbox({ worktreeCwd }) {
+            fs.writeFileSync(path.join(worktreeCwd, 'src/service.ts'), 'export const a = 1;');
+            return { rawOutput: '', changedFiles: ['src/service.ts'] };
+          },
+        },
+      });
+      expect(result.deterministicApply?.skippedIds).toEqual(['missing']);
+      expect(result.verification?.reasons.join()).toContain('missing');
+      if (mixed) expect(result.verification?.changedFiles).toContain('src/service.ts');
+      expect(result.verification?.status).toBe('REJECT');
+      expect(result.lockRulePatches).toEqual([]);
+      expect(result.diffPatch).toBeUndefined();
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it('exports a single merged ls-lint patch for a verified polyglot change', async () => {
+    const rootDir = await initTempGitRepo();
+    try {
+      const options = { rootDir, enableExternalClis: false };
+      const adapters = [createTypeScriptAdapter(options), createPythonAdapter(options), createGoAdapter(options)];
+      for (const adapter of adapters) adapter.scanStructure = async () => [];
+      adapters[0]!.scanStructure = async (dir) =>
+        fs.readFileSync(path.join(dir, 'src/service.ts'), 'utf8').includes('loadValue') ? [{
+          id: 'structure', language: 'generic', pack: 'structure', scope: 'file',
+          ruleId: 'structure', targets: [{ filePath: 'src/service.ts' }],
+          evidence: { staticSignals: [] }, confidence: 'high', autofixable: false,
+        }] : [];
+      const result = await runAutomatedPipeline({
+        rootDir, pack: 'structure', config: TEST_CONFIG, adapters,
+        approvedFindingIds: ['structure'],
+        runner: {
+          async runReadOnlyAudit() { throw new Error('already approved'); },
+          async runRefactorInSandbox({ worktreeCwd }) {
+            fs.writeFileSync(path.join(worktreeCwd, 'src/service.ts'), 'export const a = 1;');
+            return { rawOutput: '', changedFiles: ['src/service.ts'] };
+          },
+        },
+      });
+      expect(result.verification?.status).toBe('PASS');
+      const lsLint = result.lockRulePatches.filter((p) => p.targetFile === '.ls-lint.yml');
+      expect(lsLint).toHaveLength(1);
+      for (const value of ['.ts:', '.py:', '.go:', 'node_modules', '__pycache__', 'vendor']) {
+        expect(lsLint[0]!.content).toContain(value);
+      }
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
     }
   });
 });

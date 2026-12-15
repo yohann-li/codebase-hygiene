@@ -1,31 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import YAML from 'yaml';
-import type { Finding, RulePatch } from '@hygiene/core';
+import { lsLintPatch, type Finding, type RulePatch } from '@hygiene/core';
 
 const MARKER_START = '// hygiene:managed:start';
 const MARKER_END = '// hygiene:managed:end';
 const MANAGED_BLOCK_RE = /[ \t]*\/\/ hygiene:managed:start[\s\S]*?\/\/ hygiene:managed:end/;
-
-function isPlainObject(val: unknown): val is Record<string, unknown> {
-  return typeof val === 'object' && val !== null && !Array.isArray(val);
-}
-
-function deepFillMissing(
-  existing: Record<string, unknown>,
-  defaults: Record<string, unknown>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...existing };
-  for (const [key, defaultVal] of Object.entries(defaults)) {
-    const curVal = out[key];
-    if (curVal === undefined) {
-      out[key] = defaultVal;
-    } else if (isPlainObject(curVal) && isPlainObject(defaultVal)) {
-      out[key] = deepFillMissing(curVal, defaultVal);
-    }
-  }
-  return out;
-}
 
 function buildEslintManagedBlock(includeNoEmpty: boolean): string {
   const lines = [
@@ -214,49 +193,7 @@ function mergeLsLintPatch(rootDir?: string): RulePatch {
     },
   };
   const defaultIgnore = ['node_modules', 'dist', '.git'];
-
-  if (rootDir) {
-    const targetPath = path.resolve(rootDir, '.ls-lint.yml');
-    if (fs.existsSync(targetPath)) {
-      const raw = fs.readFileSync(targetPath, 'utf8');
-      const parsed = (YAML.parse(raw) as unknown) ?? {};
-      const doc: Record<string, unknown> = isPlainObject(parsed)
-        ? { ...parsed }
-        : {};
-
-      const existingLs = isPlainObject(doc.ls) ? doc.ls : {};
-      doc.ls = deepFillMissing(existingLs, defaultLs);
-
-      const existingIgnore = Array.isArray(doc.ignore)
-        ? doc.ignore.filter((v): v is string => typeof v === 'string')
-        : [];
-      const mergedIgnore = [...existingIgnore];
-      for (const entry of defaultIgnore) {
-        if (!mergedIgnore.includes(entry)) {
-          mergedIgnore.push(entry);
-        }
-      }
-      doc.ignore = mergedIgnore;
-
-      return {
-        tool: 'ls-lint',
-        targetFile: '.ls-lint.yml',
-        format: 'yaml',
-        mode: 'merge',
-        description: 'Lock directory and filename conventions (merged with existing .ls-lint.yml).',
-        content: YAML.stringify(doc),
-      };
-    }
-  }
-
-  return {
-    tool: 'ls-lint',
-    targetFile: '.ls-lint.yml',
-    format: 'yaml',
-    mode: 'create',
-    description: 'Lock directory and filename conventions.',
-    content: YAML.stringify({ ls: defaultLs, ignore: defaultIgnore }),
-  };
+  return lsLintPatch(rootDir, defaultLs, defaultIgnore);
 }
 
 export function generateTsLockRulesPatch(

@@ -220,6 +220,7 @@ export async function scanControlFlowPack(
 
   return {
     pack: 'control-flow',
+    paths,
     rootDir: resolvedRoot,
     generatedAt: new Date().toISOString(),
     findings: arbitrated.findings,

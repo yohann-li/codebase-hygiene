@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import {
   createFindingId,
   normalizeToPosixPath,
@@ -12,7 +10,8 @@ import {
   type StructureAction,
 } from '@hygiene/core';
 import {
-  applyWorkspaceEdit,
+  applyLspFileRename,
+  applySourceFixes,
   collectTargetFiles,
   computeDisconnectedSymbolComponents,
   StdioLspClient,
@@ -20,14 +19,14 @@ import {
   type LspDocumentSymbol,
 } from '@hygiene/shared-analyzers';
 
-const execFileAsync = promisify(execFile);
+import { pyrightCommand } from './pyright-command.js';
 
 const PYTHON_DUMPING_GROUND_NAMES = new Set(['utils', 'helpers', 'common', 'misc']);
 
 export type LspClientFactory = () => LspClient;
 
 const DEFAULT_PYTHON_LSP_FACTORY: LspClientFactory = () =>
-  new StdioLspClient('basedpyright-langserver', ['--stdio']);
+  new StdioLspClient(...pyrightCommand('basedpyright-langserver', ['--stdio']));
 
 function matchesBoundary(relPath: string, boundaries: string[]): boolean {
   const norm = normalizeToPosixPath(relPath);
@@ -124,6 +123,21 @@ function scanPythonCallersFallback(
   return slices;
 }
 
+// Basedpyright can initially index only open documents. Include possible
+// callers/importers before requesting references or workspace edits.
+function openRelatedFiles(lsp: LspClient, root: string, source: string, name: string): string[] {
+  const opened: string[] = [];
+  if (!lsp.openDocument) return opened;
+  for (const file of collectTargetFiles(root, [], ['.py'])) {
+    if (file === source) continue;
+    const text = fs.readFileSync(file, 'utf8');
+    if (!text.includes(name)) continue;
+    lsp.openDocument(file, 'python', text);
+    opened.push(file);
+  }
+  return opened;
+}
+
 export async function getPythonSymbolCallers(
   rootDir: string,
   filePath: string,
@@ -145,6 +159,7 @@ export async function getPythonSymbolCallers(
   try {
     await lsp.initialize(resolvedRoot);
     lsp.openDocument?.(absTarget, 'python', source);
+    openRelatedFiles(lsp, resolvedRoot, absTarget, symbol);
     const locs = await lsp.references(absTarget, defPos.line, defPos.character);
     const slices: CallerSlice[] = [];
     const lineCache = new Map<string, string[]>();
@@ -415,21 +430,12 @@ export async function applyPythonDeterministicFix(
         }
 
         try {
-          lsp.openDocument?.(fromAbs, 'python');
-          const edit = await lsp.willRenameFiles([
-            {
-              oldUri: pathToFileURL(fromAbs).href,
-              newUri: pathToFileURL(toAbs).href,
-            },
-          ]);
-          for (const changed of applyWorkspaceEdit(edit, resolvedRoot)) {
-            modifiedFiles.add(changed);
-          }
-          if (fs.existsSync(fromAbs)) {
-            fs.mkdirSync(path.dirname(toAbs), { recursive: true });
-            fs.renameSync(fromAbs, toAbs);
-            modifiedFiles.add(normalizeToPosixPath(fromRel));
-            modifiedFiles.add(normalizeToPosixPath(toRel));
+          const related = openRelatedFiles(lsp, resolvedRoot, fromAbs, path.basename(fromAbs, '.py'));
+          try {
+            const changed = await applyLspFileRename(lsp, resolvedRoot, 'python', fromAbs, toAbs);
+            for (const file of changed) modifiedFiles.add(file);
+          } finally {
+            for (const file of [fromAbs, ...related]) lsp.closeDocument?.(file);
           }
           appliedIds.push(finding.id);
           notes.push(`Renamed ${fromRel} -> ${toRel} via Python LSP.`);
@@ -445,31 +451,11 @@ export async function applyPythonDeterministicFix(
     }
   }
 
-  if (ruffAutofixFindings.length > 0) {
-    const filesToFix = Array.from(
-      new Set(ruffAutofixFindings.flatMap((f) => f.targets.map((t) => t.filePath))),
-    );
-    const codes = Array.from(
-      new Set(
-        ruffAutofixFindings.map((f) => f.ruleId.replace(/^ruff:/, '')).filter(Boolean),
-      ),
-    );
-    try {
-      await execFileAsync(
-        'ruff',
-        ['check', '--fix', '--select', codes.join(','), ...filesToFix],
-        { cwd: resolvedRoot, timeout: 25000, encoding: 'utf8' },
-      );
-      for (const f of ruffAutofixFindings) appliedIds.push(f.id);
-      for (const file of filesToFix) modifiedFiles.add(normalizeToPosixPath(file));
-      notes.push(`Applied ruff --fix for ${codes.join(', ')}.`);
-    } catch (err) {
-      for (const f of ruffAutofixFindings) skippedIds.push(f.id);
-      notes.push(
-        `ruff --fix skipped (${err instanceof Error ? err.message : String(err)}).`,
-      );
-    }
-  }
+  const fixes = applySourceFixes(resolvedRoot, ruffAutofixFindings);
+  appliedIds.push(...fixes.appliedIds);
+  skippedIds.push(...fixes.skippedIds);
+  notes.push(...fixes.notes);
+  for (const file of fixes.modifiedFiles) modifiedFiles.add(file);
 
   return {
     appliedIds,

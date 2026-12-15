@@ -1,5 +1,9 @@
 # Repository Guidelines
 
+## Backward Compatibility
+
+Do not treat backward compatibility as a design constraint. When replacing an interface, configuration format, or behavior, remove the superseded implementation and update all in-repository callers, tests, examples, and documentation in the same change. Do not add or retain aliases, compatibility shims, dual paths, or fallbacks solely to support legacy usage. Document breaking changes and the current usage.
+
 ## Project Structure
 
 This pnpm workspace exposes the hygiene engine through `apps/cli` and `apps/mcp-server`. Each app and library keeps TypeScript sources in `src/` and compiled output in `dist/`.

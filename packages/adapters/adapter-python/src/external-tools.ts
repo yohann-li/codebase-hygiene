@@ -9,6 +9,9 @@ import {
   type Finding,
   type StructureAction,
 } from '@hygiene/core';
+import { captureFix } from '@hygiene/shared-analyzers';
+
+import { pyrightCommand } from './pyright-command.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -56,6 +59,23 @@ async function execCliCapture(
   }
 }
 
+interface RuffPosition {
+  row: number;
+  column: number;
+}
+
+// Ruff reports one-based Unicode character positions, JS slices use UTF-16 offsets.
+function ruffOffset(source: string, position?: RuffPosition): number {
+  if (!position || !Number.isInteger(position.row)) return -1;
+  const lines = source.split('\n');
+  const line = lines[position.row - 1];
+  if (line === undefined || !Number.isInteger(position.column) || position.column < 1) return -1;
+  const chars = [...line.replace(/\r$/, '')];
+  if (position.column > chars.length + 1) return -1;
+  return lines.slice(0, position.row - 1).reduce((n, s) => n + s.length + 1, 0) +
+    chars.slice(0, position.column - 1).join('').length;
+}
+
 export function parseRuffJson(
   rootDir: string,
   jsonText: string,
@@ -69,10 +89,15 @@ export function parseRuffJson(
     filename?: string;
     location?: { row?: number; column?: number };
     end_location?: { row?: number; column?: number };
-    fix?: unknown;
+    fix?: {
+      applicability?: string;
+      edits?: Array<{ location: RuffPosition; end_location: RuffPosition; content: string }>;
+    };
   }>;
 
   const findings: Finding<ControlFlowAction>[] = [];
+  const sharedEdits = new Map<string, Finding[]>();
+  const sources = new Map<string, string>();
   for (const item of items) {
     const code = item.code ?? '';
     if (!code || !item.filename) continue;
@@ -84,13 +109,22 @@ export function parseRuffJson(
     let tier: 'A' | 'B' = 'B';
     let proposedAction: ControlFlowAction | undefined;
     let confidence: 'high' | 'medium' = 'medium';
-    let autofixable = false;
+    let fix;
 
     if (code === 'F401' || code === 'F841') {
       tier = 'A';
       proposedAction = 'DELETE';
       confidence = 'high';
-      autofixable = Boolean(item.fix);
+      const file = path.resolve(rootDir, relPath);
+      if (item.fix?.applicability === 'safe' && Array.isArray(item.fix.edits) && fs.existsSync(file)) {
+        const source = sources.get(file) ?? fs.readFileSync(file, 'utf8');
+        sources.set(file, source);
+        fix = captureFix(source, item.fix.edits.map((edit) => ({
+          start: ruffOffset(source, edit.location),
+          end: ruffOffset(source, edit.end_location),
+          text: edit.content,
+        })));
+      }
     } else if (code === 'E722' || code === 'BLE001' || code === 'S110' || code === 'S112') {
       tier = 'A';
       proposedAction = 'PROPAGATE_ERROR';
@@ -108,7 +142,10 @@ export function parseRuffJson(
     }
 
     findings.push({
-      id: createFindingId(['control-flow', 'ruff', code, relPath, startLine]),
+      id: createFindingId([
+        'control-flow', 'ruff', code, relPath, startLine, item.location?.column,
+        JSON.stringify(fix?.edits),
+      ]),
       language: 'python',
       pack: 'control-flow',
       scope: 'ast-node',
@@ -121,10 +158,23 @@ export function parseRuffJson(
       proposedAction,
       confidence,
       rationale: msg,
-      autofixable,
+      autofixable: Boolean(fix),
+      fix,
     });
+    if (fix) {
+      const key = JSON.stringify([relPath, fix.edits]);
+      const group = sharedEdits.get(key) ?? [];
+      group.push(findings.at(-1)!);
+      sharedEdits.set(key, group);
+    }
   }
 
+  // Ruff can offer one import rewrite for multiple diagnostics.
+  for (const group of sharedEdits.values()) {
+    if (group.length < 2) continue;
+    const ids = group.map((f) => f.id);
+    for (const finding of group) finding.fix!.sharedWith = ids;
+  }
   return findings;
 }
 
@@ -138,6 +188,7 @@ export async function runRuffCheck(
     'ruff',
     [
       'check',
+      '--no-fix',
       '--output-format',
       'json',
       '--select',
@@ -274,7 +325,8 @@ export async function runPyrightCheck(
   const targets = paths.length > 0 ? paths : ['.'];
 
   for (const cmd of ['basedpyright', 'pyright']) {
-    const res = await execCliCapture(cmd, ['--outputjson', ...targets], resolvedRoot);
+    const [command, args] = pyrightCommand(cmd, ['--outputjson', ...targets]);
+    const res = await execCliCapture(command, args, resolvedRoot);
     if (res.missing) continue;
     if (res.stdout.trim().startsWith('{')) {
       return {

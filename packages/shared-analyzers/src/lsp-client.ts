@@ -424,12 +424,18 @@ export class StdioLspClient implements LspClient {
 function positionToOffset(source: string, pos: LspPosition): number {
   const lines = source.split('\n');
   let offset = 0;
-  const targetLine = Math.max(0, Math.min(pos.line, lines.length - 1));
+  const targetLine = pos.line;
+  if (!Number.isInteger(targetLine) || targetLine < 0 || targetLine >= lines.length) {
+    throw new Error('Invalid LSP edit line.');
+  }
   for (let i = 0; i < targetLine; i++) {
     offset += (lines[i]?.length ?? 0) + 1;
   }
-  const lineText = lines[targetLine] ?? '';
-  return offset + Math.max(0, Math.min(pos.character, lineText.length));
+  const lineText = lines[targetLine]!.replace(/\r$/, '');
+  if (!Number.isInteger(pos.character) || pos.character < 0 || pos.character > lineText.length) {
+    throw new Error('Invalid LSP edit column.');
+  }
+  return offset + pos.character;
 }
 
 function applyTextEditsToString(source: string, edits: LspTextEdit[]): string {
@@ -441,9 +447,14 @@ function applyTextEditsToString(source: string, edits: LspTextEdit[]): string {
   });
 
   let updated = source;
+  let limit = source.length;
   for (const edit of sorted) {
-    const startOffset = positionToOffset(updated, edit.range.start);
-    const endOffset = positionToOffset(updated, edit.range.end);
+    const startOffset = positionToOffset(source, edit.range.start);
+    const endOffset = positionToOffset(source, edit.range.end);
+    if (endOffset < startOffset || endOffset > limit || typeof edit.newText !== 'string') {
+      throw new Error('Invalid or overlapping LSP edits.');
+    }
+    limit = startOffset;
     updated =
       updated.slice(0, startOffset) + edit.newText + updated.slice(endOffset);
   }
@@ -454,71 +465,144 @@ function uriToFsPath(uri: string): string {
   return uri.startsWith('file://') ? fileURLToPath(uri) : path.resolve(uri);
 }
 
+export async function applyLspFileRename(
+  client: LspClient,
+  rootDir: string,
+  language: string,
+  from: string,
+  to: string,
+): Promise<string[]> {
+  if (fs.lstatSync(to, { throwIfNoEntry: false })) throw new Error(`Target exists: ${to}`);
+  const oldUri = pathToFileURL(from).href;
+  const newUri = pathToFileURL(to).href;
+  client.openDocument?.(from, language);
+  const edit = await client.willRenameFiles([{ oldUri, newUri }]);
+  let included = false;
+  const documentChanges = (edit?.documentChanges ?? []).map((op) => {
+    if (!('kind' in op) || op.kind !== 'rename') return op;
+    if (op.oldUri !== oldUri || op.newUri !== newUri || included) {
+      throw new Error('Unexpected rename in LSP response.');
+    }
+    included = true;
+    // A server cannot grant overwrite permission for the approved move.
+    return { kind: 'rename' as const, oldUri, newUri };
+  });
+  if (!included) documentChanges.push({ kind: 'rename', oldUri, newUri });
+  return applyWorkspaceEdit({ ...edit, documentChanges }, rootDir);
+}
+
 export function applyWorkspaceEdit(
   edit: LspWorkspaceEdit | null | undefined,
   rootDir?: string,
 ): string[] {
   if (!edit) return [];
-  const resolvedRoot = rootDir ? path.resolve(rootDir) : undefined;
-  const modified = new Set<string>();
+  const planned = new Map<string, Buffer | undefined>();
+  const operations: Array<() => void> = [];
+  const undo: Array<() => void> = [];
 
-  const recordModified = (absPath: string) => {
-    const value = resolvedRoot
-      ? normalizeToPosixPath(path.relative(resolvedRoot, absPath))
-      : normalizeToPosixPath(absPath);
-    modified.add(value);
-  };
-
-  const applyForUri = (uri: string, edits: LspTextEdit[]) => {
-    if (edits.length === 0) return;
-    const absPath = uriToFsPath(uri);
-    if (!fs.existsSync(absPath)) return;
-    const original = fs.readFileSync(absPath, 'utf8');
-    const updated = applyTextEditsToString(original, edits);
-    if (updated !== original) {
-      fs.writeFileSync(absPath, updated, 'utf8');
-      recordModified(absPath);
-    }
-  };
-
-  if (edit.changes) {
-    for (const [uri, edits] of Object.entries(edit.changes)) {
-      applyForUri(uri, edits);
-    }
-  }
-
-  if (Array.isArray(edit.documentChanges)) {
-    for (const change of edit.documentChanges) {
-      if (
-        change &&
-        typeof change === 'object' &&
-        'kind' in change &&
-        change.kind === 'rename' &&
-        'oldUri' in change &&
-        'newUri' in change
-      ) {
-        const renameOp = change as LspRenameFile;
-        const oldPath = uriToFsPath(renameOp.oldUri);
-        const newPath = uriToFsPath(renameOp.newUri);
-        if (fs.existsSync(oldPath)) {
-          fs.mkdirSync(path.dirname(newPath), { recursive: true });
-          fs.renameSync(oldPath, newPath);
-          recordModified(oldPath);
-          recordModified(newPath);
-        }
-      } else if (
-        change &&
-        typeof change === 'object' &&
-        'textDocument' in change &&
-        'edits' in change
-      ) {
-        const docEdit = change as LspTextDocumentEdit;
-        applyForUri(docEdit.textDocument.uri, docEdit.edits);
+  // Simulate the ordered operations first, including edits following a move.
+  function contents(file: string): Buffer | undefined {
+    if (planned.has(file)) return planned.get(file);
+    if (rootDir) {
+      const rel = path.relative(rootDir, file);
+      if (path.isAbsolute(rel) || rel.split(path.sep)[0] === '..') {
+        throw new Error(`Path outside workspace: ${file}`);
       }
     }
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return undefined;
+    if (!stat.isFile()) throw new Error(`Expected a regular file: ${file}`);
+    return fs.readFileSync(file);
   }
 
-  return Array.from(modified).sort();
+  function planText(uri: string, edits: LspTextEdit[]) {
+    if (!edits.length) return;
+    const file = uriToFsPath(uri);
+    const before = contents(file);
+    if (!before) throw new Error(`Missing edit target: ${file}`);
+    const after = Buffer.from(applyTextEditsToString(before.toString(), edits));
+    if (before.equals(after)) return;
+    planned.set(file, after);
+    operations.push(() => {
+      undo.push(() => fs.writeFileSync(file, before));
+      fs.writeFileSync(file, after);
+    });
+  }
+
+  function planRename(op: LspRenameFile) {
+    const from = uriToFsPath(op.oldUri);
+    const to = uriToFsPath(op.newUri);
+    const source = contents(from);
+    if (!source) throw new Error(`Missing rename source: ${from}`);
+    if (from === to) return;
+    const previous = contents(to);
+    if (previous && op.options?.overwrite !== true) {
+      if (op.options?.ignoreIfExists === true) return;
+      throw new Error(`Target exists: ${to}`);
+    }
+    planned.set(from, undefined);
+    planned.set(to, source);
+    operations.push(() => {
+      const missing: string[] = [];
+      for (let dir = path.dirname(to); !fs.existsSync(dir); dir = path.dirname(dir)) {
+        if (dir === path.dirname(dir)) throw new Error(`Missing root: ${dir}`);
+        missing.push(dir);
+      }
+      for (const dir of missing.reverse()) {
+        fs.mkdirSync(dir);
+        undo.push(() => fs.rmdirSync(dir));
+      }
+      if (previous) {
+        const mode = fs.statSync(to).mode;
+        fs.renameSync(from, to);
+        undo.push(() => {
+          fs.renameSync(to, from);
+          fs.writeFileSync(to, previous, { mode });
+        });
+      } else {
+        // Reserve the destination exclusively, even if it appeared after preflight.
+        fs.closeSync(fs.openSync(to, 'wx'));
+        try {
+          fs.renameSync(from, to);
+        } catch (error) {
+          fs.unlinkSync(to);
+          throw error;
+        }
+        undo.push(() => fs.renameSync(to, from));
+      }
+    });
+  }
+
+  for (const [uri, edits] of Object.entries(edit.changes ?? {})) planText(uri, edits);
+  for (const op of edit.documentChanges ?? []) {
+    if ('kind' in op && op.kind === 'rename') {
+      planRename(op as LspRenameFile);
+    } else if ('textDocument' in op && 'edits' in op) {
+      const doc = op as LspTextDocumentEdit;
+      planText(doc.textDocument.uri, doc.edits);
+    } else {
+      throw new Error('Unsupported workspace operation.');
+    }
+  }
+  try {
+    for (const apply of operations) apply();
+  } catch (error) {
+    const failures: unknown[] = [];
+    for (const rollback of undo.reverse()) {
+      try {
+        rollback();
+      } catch (failure) {
+        failures.push(failure);
+      }
+    }
+    if (failures.length) throw new AggregateError(
+      [error, ...failures], `Workspace rollback incomplete: ${failures.join(', ')}`,
+    );
+    throw error;
+  }
+  return [...planned.keys()].map((file) =>
+    normalizeToPosixPath(rootDir ? path.relative(rootDir, file) : file),
+  ).sort();
 }
 
 // LSP SymbolKind values for Class (5), Method (6), Function (12), Struct (23)
