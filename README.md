@@ -1,6 +1,50 @@
 # Codebase Hygiene Engine (`hygiene`)
 
-Cross-language codebase entropy reduction platform combining deterministic static analysis (`ast-grep`, `typescript-eslint`, `knip`, `dependency-cruiser`, `ts-morph`, `git co-change`, `ls-lint`), unified Intermediate Representation (`Finding`), conflict arbitration, and dual-mode AI agent governance.
+Hygiene scans TypeScript, Python, and Go repositories for control-flow and structural problems. Run it from the CLI or connect an AI assistant through the MCP server. Scans work without an AI service.
+
+- **Control flow** flags patterns such as swallowed errors, nested conditionals, and fallback values that can hide missing input.
+- **Structure** looks for deep imports and uses Git history to identify files that tend to change together.
+
+## Quickstart
+
+Use Node.js 22 or newer, Git, and pnpm 10. The workspace pins pnpm 10.34.10.
+
+```bash
+git clone https://github.com/yohann-li/codebase-hygiene.git
+cd codebase-hygiene
+pnpm install --frozen-lockfile
+pnpm build
+node apps/cli/dist/index.js scan --pack control-flow --cwd . --paths packages/core/src
+```
+
+The Markdown report lists findings with file locations, suggested actions, and supporting evidence. Check the warnings for skipped tools. Omit `--paths` to scan the whole repository or add `--format json` for machine-readable output.
+
+## Scanning another repository
+
+Run the commands below from this checkout. Replace `/path/to/repo` with a repository you trust. Hygiene can load executable configuration and run project tools, including the verification commands defined in the target repository.
+
+```bash
+node apps/cli/dist/index.js init --dir /path/to/repo
+node apps/cli/dist/index.js scan --pack control-flow --cwd /path/to/repo
+node apps/cli/dist/index.js scan --pack structure --format json --cwd /path/to/repo
+node apps/cli/dist/index.js verify --cwd /path/to/repo
+```
+
+`init` writes a starter `hygiene.config.ts`. Adjust its languages, entry boundaries, and verification commands before scanning. See the [example configuration](examples/hygiene.config.ts). For a minimal configuration, create `hygiene.config.json` instead of running `init`.
+
+```json
+{
+  "languages": ["typescript", "python", "go"]
+}
+```
+
+TypeScript is the default. The TypeScript adapter can also use ESLint, Knip, and dependency-cruiser installed in the target project. See the [Python adapter](packages/adapters/adapter-python/README.md) and [Go adapter](packages/adapters/adapter-go/README.md) for optional tools.
+
+## MCP server
+
+Configure your MCP client to launch `node` with the absolute path to `apps/mcp-server/dist/index.js` as its argument. Set the working directory to the repository you want to scan. The server communicates over stdio.
+
+Use `hygiene_scan_control_flow` and `hygiene_scan_structure` to review findings. The server also exposes `hygiene_apply_deterministic`, `hygiene_verify`, and `hygiene_lock_rules`. Review the selected changes before applying fixes or writing rules.
 
 ## Architecture
 
@@ -11,9 +55,9 @@ codebase-hygiene/
 │   ├── shared-analyzers/    # ast-grep runner, git blame/co-change, ls-lint, generic LSP client, runtime stats
 │   ├── verifier/            # git worktree sandbox, verification runner, CI fitness delta checks
 │   ├── adapters/
-│   │   ├── adapter-ts/      # MVP TypeScript adapter (ts-morph, typescript-eslint, knip, dependency-cruiser, ast-grep rules)
-│   │   ├── adapter-python/  # Phase 4 extension plan
-│   │   └── adapter-go/      # Phase 4 extension plan
+│   │   ├── adapter-ts/      # TypeScript rules and ts-morph analysis
+│   │   ├── adapter-python/  # Python rules, CLI integrations, and basedpyright
+│   │   └── adapter-go/      # Go rules, CLI integrations, and gopls
 │   ├── pack-control-flow/   # 5 directions + 9 mutually exclusive actions + Rule of Three axis clustering
 │   ├── pack-structure/      # 5 directions + 6 mutually exclusive actions + co-change & cohesion checks
 │   ├── skills/              # SSOT Agent Skills (SKILL.md + references/) shared by Mode A & Mode B
@@ -28,40 +72,17 @@ codebase-hygiene/
     └── hygiene.config.ts    # Target repository architecture declaration template
 ```
 
-## Quickstart
+## Contributing
+
+Read the [repository guidelines](AGENTS.md) for conventions and test requirements. After building, run both checks from the repository root.
 
 ```bash
-pnpm install
-pnpm build
 pnpm typecheck
 pnpm test
 ```
 
-### CLI Usage
+The [technical design](docs/technical-spec.md) is available in Chinese.
 
-```bash
-# Initialize hygiene.config.ts in a repository
-node apps/cli/dist/index.js init --dir /path/to/repo
+## License
 
-# Run deterministic control-flow scan
-node apps/cli/dist/index.js scan --pack control-flow --format markdown --cwd /path/to/repo
-
-# Run deterministic structure scan
-node apps/cli/dist/index.js scan --pack structure --format json --cwd /path/to/repo
-
-# Verify changes against guardrails, typecheck, and tests
-node apps/cli/dist/index.js verify --cwd /path/to/repo
-```
-
-### MCP Server Usage (Mode B)
-
-```bash
-node apps/mcp-server/dist/index.js
-```
-
-Exposes 5 coarse-grained tools:
-- `hygiene_scan_control_flow`
-- `hygiene_scan_structure`
-- `hygiene_apply_deterministic`
-- `hygiene_verify`
-- `hygiene_lock_rules`
+[MIT](LICENSE)

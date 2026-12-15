@@ -1,10 +1,13 @@
-# `@hygiene/adapter-go` (Phase 4 Planned Extension)
+# `@hygiene/adapter-go`
 
-This directory reserves the Phase 4 Go `LanguageAdapter` implementation.
+Include `go` in the target repository's `languages` list. The adapter uses the bundled [ast-grep rules](rules/) to flag ignored errors, empty error checks, and imports that cross internal package boundaries.
 
-## Planned Deterministic Toolchain Bridge
-- **AST pattern scanning**: `ast-grep` with Go YAML rules (ignored errors, redundant nil checks, fallback defaults)
-- **Static rules & type checks**: `golangci-lint` + `staticcheck` JSON subprocess output
-- **Dead code & orphan symbols**: `deadcode`
-- **Boundary & cycle detection**: `depguard` / `go-arch-lint`
-- **Call hierarchy & lossless renames**: `StdioLspClient` from `@hygiene/shared-analyzers` backed by `gopls`
+## Optional tools
+
+Make these executables available on `PATH` for additional checks.
+
+- The control-flow scan runs `go vet` and `golangci-lint`.
+- The structure scan uses `golangci-lint` and `deadcode`. Both tools expect a `go.mod` in the target root.
+- `gopls` supports caller tracing and symbol renames.
+
+See the [CLI quickstart](../../../README.md#quickstart) to run a scan.

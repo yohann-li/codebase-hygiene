@@ -1,6 +1,7 @@
 {
   "name": "@hygiene/mcp-server",
   "version": "0.1.0",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "hygiene-mcp": "./dist/index.js"

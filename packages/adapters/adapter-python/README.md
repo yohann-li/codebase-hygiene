@@ -1,10 +1,13 @@
-# `@hygiene/adapter-python` (Phase 4 Planned Extension)
+# `@hygiene/adapter-python`
 
-This directory reserves the Phase 4 Python `LanguageAdapter` implementation.
+Include `python` in the target repository's `languages` list. The adapter uses the bundled [ast-grep rules](rules/) to flag mutable default arguments, silent exception handlers, and deep relative imports.
 
-## Planned Deterministic Toolchain Bridge
-- **AST pattern scanning**: `ast-grep` with Python YAML rules (`or []` fallbacks, bare `except:`, `os.getenv` outside entry shell)
-- **Type redundancy & static rules**: `ruff` + `pyright` / `mypy` JSON subprocess output
-- **Dead code & orphan modules**: `vulture` + `ruff` (`F401`/`F841`)
-- **Boundary & cycle detection**: `tach` or `import-linter`
-- **Call hierarchy & lossless renames**: `StdioLspClient` from `@hygiene/shared-analyzers` backed by `basedpyright`
+## Optional tools
+
+Make these executables available on `PATH` for additional checks.
+
+- The control-flow scan runs `ruff` and looks for a type checker in order of preference (`basedpyright`, `pyright`, then `mypy`).
+- The structure scan uses `vulture` for dead code and `tach` for module boundaries when the target has a `tach.toml`.
+- `basedpyright-langserver` supports caller tracing and symbol renames.
+
+See the [CLI quickstart](../../../README.md#quickstart) to run a scan.
