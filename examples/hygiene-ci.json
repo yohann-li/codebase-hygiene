@@ -1,9 +1,7 @@
 {
   "maxAdded": 0,
   "requireAllChecks": false,
-  "agent": "claude",
   "autoRefactor": {
-    "allowModel": false,
     "maxFiles": 5,
     "setupCmd": "pnpm install --frozen-lockfile && pnpm build",
     "typecheckCmd": "pnpm typecheck",

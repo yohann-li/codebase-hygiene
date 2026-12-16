@@ -18,7 +18,7 @@
 >
 > 只修复我选中的这两项，限刚才列出的文件。跑验证，把差异和剩余问题给我看。
 
-宿主负责模型、调查顺序、用户授权、编辑和验证。Hygiene 提供八个只读工具和两份可独立阅读的 Skill。没有强制调用顺序。比如只想看共同变更时可直接调用 `hygiene_co_change`，只想判断模块职责时可以直接阅读结构 Skill。修改与验证由宿主按任务决定。无人值守流程见 [CI 示例](../examples/ci.md)。
+宿主负责模型、调查顺序、用户授权、编辑和验证。Hygiene 提供八个只读工具和两个领域 Skill 和三个工作流 Skill（`hygiene-audit`、`hygiene-review`、`hygiene-refactor`）。没有强制调用顺序。比如只想看共同变更时可直接调用 `hygiene_co_change`，只想判断模块职责时可以直接阅读结构 Skill。修改与验证由宿主按任务决定。无人值守流程见 [CI 示例](../examples/ci.md)。
 
 ## 工具边界
 
@@ -36,7 +36,7 @@
 
 | 参考 | 可直接借鉴的做法 | 对 Hygiene 的取舍 |
 | --- | --- | --- |
-| [Agent Skills](https://agentskills.io/specification) 和 [Microsoft Playwright CLI](https://github.com/microsoft/playwright-cli) | 用简短的 SKILL.md 引导任务，按需读取资料，通过 CLI 安装 Skills | 保留现有两个 Skill 和 references。CLI 输出 JSON，Agent 只把必要证据带入对话 |
+| [Agent Skills](https://agentskills.io/specification) 和 [Microsoft Playwright CLI](https://github.com/microsoft/playwright-cli) | 用简短的 SKILL.md 引导任务，按需读取资料，通过 CLI 安装 Skills | 共用五个 Skill 和领域参考资料。CLI 输出 JSON，Agent 只把必要证据带入对话 |
 | [Moderne / OpenRewrite](https://docs.moderne.io/user-documentation/agent-tools/skills/) | 同一命令可以按宿主安装、更新或卸载 Skills 和本地 MCP。其文档也指出和宿主原生能力重叠的工具不一定会被选中 | 安装器按客户端配置。提供八个独立领域工具，文件搜索、编辑和计划由宿主完成 |
 | [Agent Plugins](https://agent-plugins.org/) 和 [MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) | 前者规定可移植插件布局，后者规定宿主如何启动本地进程和交换消息 | 插件负责交付，Skill 描述判断标准，MCP 调用引擎。首版无需托管远程服务或上传整个仓库 |
 
@@ -51,7 +51,6 @@
 
 - 单独复制 Skill 可以复用判断标准。只配置 MCP 也能独立查询证据。
 - 插件把两者一起交付，适合桌面安装。独立 Skills 加 CLI 可服务未开放插件安装、但允许本地命令的环境。两种入口共用同一份工程标准，避免重复安装同名 Skill。
-- ACP 适合由外部程序调度 Agent。用户已坐在桌面 Agent 的会话里时，直接使用宿主已有能力即可。以后确需远程工作区时，再设计远程执行和仓库授权。
 
 ## 后续工作
 

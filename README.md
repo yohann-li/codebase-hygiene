@@ -1,4 +1,4 @@
-# Codebase Hygiene Engine (`hygiene`)
+# Codebase Hygiene Plugin
 
 Hygiene scans TypeScript, Python, and Go repositories for control-flow and structural problems. Run it from the CLI or connect an AI assistant through the MCP server. Scans work without an AI service.
 
@@ -7,13 +7,25 @@ Hygiene scans TypeScript, Python, and Go repositories for control-flow and struc
 
 ## Use your desktop coding agent
 
-Install the [desktop package for your client](docs/desktop-install.md) and open a trusted local project. Ask “Use Hygiene to check src for swallowed errors. Show evidence and skipped checks before editing.” Your existing agent handles planning, review and edits. Each plugin includes two skills, a local MCP server, CLI, rules and native scanner. Users need Node.js 22+ and Git for history analysis. No build, acpx or separate model credentials are needed with the packaged distribution.
+Install the [desktop package for your client](docs/desktop-install.md) and open a trusted local project. Ask “Use Hygiene to check src for swallowed errors. Show evidence and skipped checks before editing.” Your existing agent handles planning, review and edits. Each plugin includes five skills, a local MCP server, CLI, rules and native scanner. Users need Node.js 22+ and Git for history analysis. No build or separate model credentials are needed with the packaged distribution.
 
 | Client | Archive prefix | Installation |
 | --- | --- | --- |
 | Codex | `hygiene-agent-plugin` | Add the extracted local marketplace and install `hygiene@codebase-hygiene` |
 | Claude Desktop, local Code tab | `hygiene-claude-code-plugin` | Add the extracted Claude marketplace and install `hygiene@codebase-hygiene` |
 | Antigravity App | `hygiene-antigravity-plugin` | Install the native plugin directory from the archive |
+
+### Choose a workflow
+
+| Skill | Example request | Scope |
+| --- | --- | --- |
+| `hygiene-audit` | Audit src for swallowed errors. Show skipped checks. | Read-only inventory |
+| `hygiene-review` | Review this diff for new coupling. Separate existing issues. | Read-only change review |
+| `hygiene-refactor` | Preview a fix for this finding in src/parser.ts. | Preview, then host edits and verification within explicit authorization |
+
+The workflows share two domain skills, `hygiene-control-flow` and `hygiene-structure`. The host enforces edit permissions. The MCP tools only return evidence and previews.
+
+For standalone skills from a local checkout, run `npx skills add ./packages/skills --list` and select a skill with `npx skills add ./packages/skills --skill hygiene-structure`. This installs guidance only. Install the full plugin for the bundled scanner and MCP server.
 
 The folders under `plugins/` are build inputs. To build the three archives locally, follow the source setup below and run `pnpm package:plugins`. Use the archives and `SHA256SUMS` in `dist/`.
 
@@ -75,9 +87,11 @@ node apps/ci/dist/index.js quality-gate --base dist/base.json --head dist/head.j
 node apps/ci/dist/index.js auto-refactor --policy examples/hygiene-ci.json --report dist/head.json --ids ID --scope packages/core/src/arbitrator.ts
 ```
 
-Audit and gate run without a model by default. Optional `audit --review` and authorized model proposals use acpx with the same skill references. Review suggestions never grant write permission. Automatic repair requires exact IDs and files, reruns analysis at HEAD in a disposable Git worktree, checks the changes and returns `diffPatch` only on success. A manual finding requires `autoRefactor.allowModel` and a configured runner. Exit codes are 0 for completion or acceptance, 1 for rejection and 2 for invalid input or execution errors.
+CI accepts deterministic fixes only. Automatic repair requires exact IDs and files, reruns analysis at HEAD in a disposable Git worktree, checks the changes and returns `diffPatch` only on success. Take manual findings to the host for review. Exit codes are 0 for completion or acceptance, 1 for rejection and 2 for invalid input or execution errors.
 
 ## Breaking changes
+
+- Remove `--review` and `--policy` from CI audits. Pass `--policy` after `quality-gate` (optional) or `auto-refactor` (required) and delete `agent`, `model` and `autoRefactor.allowModel` from policy JSON. Use `hygiene-review` or `hygiene-refactor` in a local coding session for judgment calls. The skills workspace now distributes Markdown only.
 
 - Replace `hygiene run` and `verify` with the separate CI commands. Remove `verification`, `guardrails.maxFilesPerPr` and `guardrails.strictScopeOnly` from project analysis config. Put trusted commands and limits in CI policy. Scope checks always apply to automatic repairs.
 - Replace `init` with the example configuration. Desktop `apply-deterministic` and `lock-rules` are replaced by read-only `suggest` and `rule-patches`. The MCP write and verification tools, review digest and metric baseline are removed. Host edits and checks require the user's authorization.
@@ -92,7 +106,7 @@ pnpm typecheck
 pnpm test
 ```
 
-For releases, run `pnpm package:plugins` on each target OS and architecture after a frozen install. Packaging uses the local pnpm store and system tar. Run `pnpm test:plugins` to extract and exercise each artifact over stdio. With all three client CLIs on PATH, `pnpm test:plugins:hosts` also installs into temporary homes and tests the installed copies. See the [desktop integration report](docs/desktop-agent-integration.md).
+For releases, run `pnpm package:plugins` on each target OS and architecture after a frozen install. Packaging uses the local pnpm store and system tar. Run `pnpm test:plugins` to extract and exercise each artifact over stdio. With all three client CLIs on PATH, `pnpm test:plugins:hosts` also installs into temporary homes and tests the installed copies. See the [desktop integration report](docs/desktop-agent-integration.md). Evaluate model decisions separately with the [host workflow scenarios](packages/skills/src/__tests__/workflow-evals.md).
 
 The [technical design](docs/technical-spec.md) is available in Chinese.
 

@@ -1,6 +1,6 @@
 # Install Hygiene for local coding sessions
 
-Choose the archive for your OS and CPU. Use `agent-plugin` for Codex, `claude-code-plugin` for Claude Code or `antigravity-plugin` for Antigravity. Install Node.js 22 or later on the desktop app's PATH. Git is needed for history queries. The archive includes the scanner, native ast-grep, rules and two skills. No package installation, acpx or extra model credentials are required.
+Choose the archive for your OS and CPU. Use `agent-plugin` for Codex, `claude-code-plugin` for Claude Code or `antigravity-plugin` for Antigravity. Install Node.js 22 or later on the desktop app's PATH. Git is needed for history queries. The archive includes the scanner, native ast-grep, rules and five skills. No package installation or extra model credentials are required.
 
 Extract the **entire archive**, including dot directories, into a short permanent path outside your project. Run the commands below from the extracted directory. Keep that directory for local marketplace refreshes.
 
@@ -22,7 +22,7 @@ claude plugin install hygiene@codebase-hygiene
 claude plugin list
 ```
 
-Open a new local Code session. Use the plugin browser to inspect the two skills and approve the local MCP connection when prompted. The ordinary Chat tab uses a separate extension format.
+Open a new local Code session. Use the plugin browser to inspect the five skills and approve the local MCP connection when prompted. The ordinary Chat tab uses a separate extension format.
 
 ## Antigravity App
 
@@ -34,9 +34,11 @@ agy plugin install ./plugins/antigravity-plugin
 agy plugin list --json
 ```
 
-Restart the app and check Customizations → Installed. Check that both skills **and** the hygiene MCP server are active. Use the dedicated Antigravity package even when the Codex package passes manifest validation.
+Restart the app and check Customizations → Installed. Check that all five skills **and** the hygiene MCP server are active. Use the dedicated Antigravity package even when the Codex package passes manifest validation.
 
 ## First audit
+
+Look for `hygiene-audit`, `hygiene-review` and `hygiene-refactor` alongside `hygiene-control-flow` and `hygiene-structure`. Ask for an audit of existing code or a review of a specific diff. For refactoring, name the findings and authorized files. A preview leaves files unchanged.
 
 Open a trusted project. Ask “Use Hygiene to audit src for swallowed errors. Show evidence and skipped checks. Do not edit.” For structure ask “Use Hygiene to audit module boundaries and coupling.” Check that the reported root and languages match the project. A focused request like “Show callers of parseOrder in src/order.ts” can use a single tool. Give your host explicit permission before edits.
 

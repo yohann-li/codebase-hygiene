@@ -19,7 +19,7 @@ it('isolates the entire desktop production graph from automation', () => {
   }
   visit('desktop');
   expect(seen.has('tools')).toBe(true);
-  for (const name of ['ci', 'agent-runtime', 'verifier', 'skills']) expect(seen.has(name)).toBe(false);
+  for (const name of ['ci', 'verifier', 'skills']) expect(seen.has(name)).toBe(false);
 });
 
 it('queries callers and cohesion independently, filters global pairs and preserves related targets', async () => {

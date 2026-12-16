@@ -16,8 +16,6 @@ export default defineConfig({
       '@hygiene/pack-control-flow': path.join(rootDir, 'packages/pack-control-flow/src/index.ts'),
       '@hygiene/pack-structure': path.join(rootDir, 'packages/pack-structure/src/index.ts'),
       '@hygiene/verifier': path.join(rootDir, 'packages/verifier/src/index.ts'),
-      '@hygiene/skills': path.join(rootDir, 'packages/skills/src/index.ts'),
-      '@hygiene/agent-runtime': path.join(rootDir, 'packages/agent-runtime/src/index.ts'),
     },
   },
   test: {

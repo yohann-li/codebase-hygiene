@@ -11,9 +11,9 @@ This pnpm workspace exposes the hygiene engine through read-only `apps/cli` and 
 - `packages/core` defines `Finding`, `LanguageAdapter`, configuration, and reporting.
 - `packages/adapters/adapter-{ts,python,go}` contain language-specific analysis and YAML rules under `rules/`. Put reusable analysis in `packages/shared-analyzers`.
 - `packages/pack-control-flow` and `packages/pack-structure` combine adapter findings. Both desktop and CI use `packages/tools` in process.
-- Keep orchestration and trusted JSON policy in `apps/ci`. Only CI uses `packages/agent-runtime` for optional acpx proposals and `packages/verifier` for Git worktrees and checks. Desktop hosts choose how to use tools and skills independently.
+- Keep orchestration and trusted JSON policy in `apps/ci`. Only CI uses `packages/verifier` for deterministic repairs in Git worktrees. Keep model orchestration in the host. Desktop hosts choose how to use tools and skills independently.
 
-Edit skill definitions and references in `packages/skills/`. Run `pnpm sync:plugins` and include both updated plugin copies in your change. The sync script overwrites the skill directories under `plugins/`.
+Edit skill definitions and references in `packages/skills/`. Run `pnpm sync:plugins` and include both updated generated plugin copies in your change. The sync script overwrites the skill directories under `plugins/`.
 
 ## Build, Test, and Run
 

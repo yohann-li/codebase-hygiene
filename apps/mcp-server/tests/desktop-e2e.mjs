@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { discoverSkills, verifySkills } from '../../../scripts/plugin-skills.mjs';
 
 const lab = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene app '));
 
@@ -64,7 +65,8 @@ function install(root, name) {
   run('agy', 'plugin', 'validate', '--strict', './plugins/antigravity-plugin');
   run('agy', 'plugin', 'install', './plugins/antigravity-plugin');
   const item = JSON.parse(run('agy', 'plugin', 'list', '--json')).find((p) => p.name === 'hygiene');
-  assert.ok(item.enabled && item.skills.length === 2 && item.mcpServers.includes('hygiene'));
+  assert.ok(item.enabled && item.mcpServers.includes('hygiene'));
+  assert.deepEqual(item.skills.sort(), discoverSkills());
   return {
     plugin: item.path,
     uninstall() {
@@ -118,11 +120,9 @@ async function exercise(plugin, name) {
   const args = launch.args.map((arg) => arg.replace(variable, plugin));
   assert.equal(launch.command, 'node');
   assert.ok(fs.existsSync(args[0]), args[0]);
-  for (const skill of ['hygiene-control-flow', 'hygiene-structure']) {
-    assert.ok(fs.existsSync(path.join(plugin, 'skills', skill, 'references/directions-and-actions.md')));
-  }
+  verifySkills(path.join(plugin, 'skills'));
   const modules = path.join(plugin, 'runtime/node_modules/@hygiene');
-  for (const forbidden of ['ci', 'agent-runtime', 'verifier', 'skills', 'mcp-server/tests']) {
+  for (const forbidden of ['ci', 'verifier', 'skills', 'mcp-server/tests']) {
     assert.ok(!fs.existsSync(path.join(modules, forbidden)), forbidden);
   }
   const rootDir = path.join(lab, name + ' project');

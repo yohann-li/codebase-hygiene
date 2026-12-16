@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { verifySkills } from './plugin-skills.mjs';
 
 const dist = path.resolve('dist');
 fs.mkdirSync(dist, { recursive: true });
@@ -14,7 +15,7 @@ function includeRuntime(file) {
   if (relative === '') return true;
   if (relative === 'node_modules') return true;
   if (!relative.startsWith('node_modules/')) return false;
-  if (/(^|\/)node_modules\/@hygiene\/(ci|agent-runtime|verifier|skills)(\/|$)/.test(relative)) {
+  if (/(^|\/)node_modules\/@hygiene\/(ci|verifier|skills)(\/|$)/.test(relative)) {
     throw new Error('Unexpected automation dependency in desktop runtime: ' + relative);
   }
   if (relative.split('/').some((part) => part.startsWith('.'))) return false;
@@ -40,7 +41,7 @@ function assemble(name, catalog, manifest) {
     // agy 1.5.31 validates portable MCP definitions but can ignore them at install time.
     const { mcpServers } = JSON.parse(fs.readFileSync(path.join(source, 'mcp.json'), 'utf8'));
     const { command, args } = mcpServers.hygiene;
-    fs.cpSync(path.join(source, 'skills'), path.join(folder, 'skills'), { recursive: true });
+    fs.mkdirSync(folder, { recursive: true });
     writeJson(path.join(folder, 'plugin.json'), {
       $schema: 'https://antigravity.google/schemas/v1/plugin.json',
       name: metadata.name, version, description: metadata.description,
@@ -48,10 +49,13 @@ function assemble(name, catalog, manifest) {
     writeJson(path.join(folder, 'mcp_config.json'), { mcpServers: { hygiene: { command, args } } });
   } else {
     fs.cpSync(path.join('plugins/marketplace', catalog), path.join(root, catalog), { recursive: true });
-    for (const item of [manifest, name === 'agent-plugin' ? 'mcp.json' : '.mcp.json', 'skills']) {
+    for (const item of [manifest, name === 'agent-plugin' ? 'mcp.json' : '.mcp.json']) {
       fs.cpSync(path.join(source, item), path.join(folder, item), { recursive: true });
     }
   }
+  const skills = path.join(folder, 'skills');
+  fs.cpSync(path.join(source, 'skills'), skills, { recursive: true });
+  verifySkills(skills);
   fs.cpSync(runtime, path.join(folder, 'runtime'), { recursive: true, filter: includeRuntime });
   fs.copyFileSync('LICENSE', path.join(folder, 'LICENSE'));
   fs.copyFileSync('docs/desktop-install.md', path.join(root, 'README.md'));

@@ -2,8 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { AcpxAgentRunner } from '@hygiene/agent-runtime';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import { reportSchema } from '@hygiene/tools';
 import { audit, autoRefactor, policySchema, qualityGate } from '../pipeline.js';
 
@@ -13,11 +12,31 @@ const source = 'try { doWork(); } catch {}\n';
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
 const write = (name: string, text: string) => fs.writeFileSync(path.join(root, name), text);
 const policy = policySchema.parse({
-  autoRefactor: { allowModel: true, typecheckCmd: 'node -v', testCmd: 'node -v' },
+  autoRefactor: { typecheckCmd: 'node -v', testCmd: 'node -v' },
 });
-const collect = () => audit(root, 'control-flow', [], undefined, policy, false);
-const runner = (target = file, after = 'doWork();') => new AcpxAgentRunner(async () =>
-  JSON.stringify({ changes: [{ file: target, before: source.trim(), after }] }));
+const collect = () => audit(root, 'control-flow', [], undefined);
+const fixable = 'export function f(a: {x: number}) { return a?.x; }\n';
+
+function commitFixableFixture() {
+  write(file, fixable);
+  write('eslint.config.mjs', 'export default [];');
+  write('lint.cjs', `
+    const source = require('node:fs').readFileSync('a.ts', 'utf8');
+    const start = source.indexOf('?.');
+    const messages = start < 0 ? [] : [{
+      ruleId: '@typescript-eslint/no-unnecessary-condition', message: 'Remove redundant optional chain',
+      line: 1, column: start + 1, fix: { range: [start, start + 2], text: '.' }
+    }];
+    console.log(JSON.stringify([{filePath: 'a.ts', source, messages}]));
+  `);
+  const win = process.platform === 'win32';
+  const bin = win ? 'node_modules/.bin/eslint.cmd' : 'node_modules/.bin/eslint';
+  fs.mkdirSync(path.join(root, 'node_modules/.bin'), { recursive: true });
+  write(bin, win ? '@node lint.cjs\r\n' : '#!/bin/sh\nnode lint.cjs\n');
+  git('add', '-f', file, 'eslint.config.mjs', 'lint.cjs', bin);
+  git('update-index', '--chmod=+x', bin);
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'fixable');
+}
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-ci-'));
@@ -34,14 +53,18 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-it('keeps audit optional and suggestions separate from authorization', async () => {
-  const execute = vi.fn(async () => '{"text":"review","approvedIds":["unknown"]}');
-  const agent = new AcpxAgentRunner(execute);
-  await audit(root, 'control-flow', [], undefined, policy, false, agent);
-  expect(execute).not.toHaveBeenCalled();
-  const result = await audit(root, 'control-flow', [], undefined, policy, true, agent);
-  expect(result).toMatchObject({ review: { candidateIds: [], summary: 'review' } });
-  expect(execute).toHaveBeenCalledOnce();
+it('audits without changing the project and rejects unsupported policy keys', async () => {
+  expect((await collect()).findings).toHaveLength(1);
+  expect(() => policySchema.parse({ agent: 'claude' })).toThrow();
+  expect(() => policySchema.parse({ model: 'custom' })).toThrow();
+  expect(() => policySchema.parse({ autoRefactor: { ...policy.autoRefactor, allowModel: true } })).toThrow();
+  for (const args of [['--review'], ['--policy', 'unused.json']]) {
+    const result = spawnSync(process.execPath, [
+      path.resolve('apps/ci/dist/index.js'), 'audit', '--cwd', root, ...args,
+    ], { encoding: 'utf8' });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('unknown option');
+  }
   expect(git('status', '--porcelain')).toBe('');
 });
 
@@ -75,50 +98,45 @@ it('rejects an equal-count replacement, incompatible scope, missing checks and i
   expect(gate().status).toBe(2);
 });
 
-it('rejects absent, stale, ambiguous or out-of-scope authorization before invoking a runner', async () => {
+it('rejects absent, stale, ambiguous or out-of-scope authorization', async () => {
   const base = await collect();
   const id = base.findings[0]!.id;
-  const execute = vi.fn(async () => '');
-  const agent = new AcpxAgentRunner(execute);
   for (const [ids, scope] of [[[], [file]], [[id], []], [[id], ['other.ts']], [[id], ['../a.ts']],
     [['unknown'], [file]], [[id, id], [file]]]) {
-    await expect(autoRefactor(root, base, ids!, scope!, policy, agent)).rejects.toThrow();
+    await expect(autoRefactor(root, base, ids!, scope!, policy)).rejects.toThrow();
   }
-  await expect(autoRefactor(root, base, [id], [file], policySchema.parse({}), agent)).rejects.toThrow('policy');
-  await expect(autoRefactor(root, base, [id], [file], {
-    ...policy, autoRefactor: { ...policy.autoRefactor!, allowModel: false },
-  }, agent)).rejects.toThrow('authorization');
+  await expect(autoRefactor(root, base, [id], [file], policySchema.parse({}))).rejects.toThrow('policy');
+  await expect(autoRefactor(root, base, [id], [file], policy)).rejects.toThrow('No automatic rule fix');
   write(file, source + '// changed');
-  await expect(autoRefactor(root, base, [id], [file], policy, agent)).rejects.toThrow('Stale');
-  expect(execute).not.toHaveBeenCalled();
+  await expect(autoRefactor(root, base, [id], [file], policy)).rejects.toThrow('Stale');
 });
 
 it('only exports verified edits to HEAD and leaves unrelated dirty files alone', async () => {
+  commitFixableFixture();
   const saved = await collect();
   const ids = [saved.findings[0]!.id];
   write('other.ts', 'try {} catch {}');
-  await expect(autoRefactor(root, saved, ids, [file], policy, runner('other.ts'))).rejects.toThrow('scope');
-  const duplicate = { file, before: source.trim(), after: 'doWork();' };
-  const conflicting = new AcpxAgentRunner(async () => JSON.stringify({ changes: [duplicate, duplicate] }));
-  await expect(autoRefactor(root, saved, ids, [file], policy, conflicting)).rejects.toThrow('Overlapping');
-  const result = await autoRefactor(root, saved, ids, [file], policy, runner());
+  const result = await autoRefactor(root, saved, ids, [file], policy);
   expect(result.status).toBe('PASS');
-  expect(result.diffPatch).toContain('+doWork();');
+  expect(result.diffPatch).toContain('return a.x;');
   expect(result.diff.delta).toBe(-1);
   execFileSync('git', ['apply', '--check', '-'], { cwd: root, input: result.diffPatch });
   expect(git('status', '--porcelain').trim()).toBe('M other.ts');
-  expect(fs.readFileSync(path.join(root, file), 'utf8')).toBe(source);
+  expect(fs.readFileSync(path.join(root, file), 'utf8')).toBe(fixable);
 });
 
-it('withholds patches on regression or changes made by verification', async () => {
+it('withholds patches on command failure or changes made by verification', async () => {
+  commitFixableFixture();
   const saved = await collect();
   const ids = [saved.findings[0]!.id];
-  const regression = await autoRefactor(root, saved, ids, [file], policy, runner(file, 'try {} catch {}\ntry {} catch {}'));
+  const regression = await autoRefactor(root, saved, ids, [file], {
+    ...policy, autoRefactor: { ...policy.autoRefactor!, testCmd: 'node -e "process.exit(1)"' },
+  });
   expect(regression.status).toBe('REJECT');
   expect(regression.diffPatch).toBeUndefined();
   const altered = await autoRefactor(root, saved, ids, [file], {
     ...policy, autoRefactor: { ...policy.autoRefactor!, testCmd: 'node -e "require(\'fs\').writeFileSync(\'extra.ts\',\'\')"' },
-  }, runner());
+  });
   expect(altered.status).toBe('REJECT');
   expect(altered.reasons.join()).toContain('extra.ts');
   expect(altered.diffPatch).toBeUndefined();

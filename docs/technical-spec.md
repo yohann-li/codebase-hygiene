@@ -2,9 +2,9 @@
 
 ## 依赖边界
 
-`apps/cli` 和 `apps/mcp-server` 分别负责命令行和 stdio 协议。桌面端的生产依赖从 `apps/desktop` 出发，经这两个入口到达 `@hygiene/tools`。插件中的两个 Skill 由源文件直接复制。宿主决定什么时候读 Skill、取证、编辑和检查。即使没有插件，也可用 CLI 或单独阅读 Skill。
+`apps/cli` 和 `apps/mcp-server` 分别负责命令行和 stdio 协议。桌面端的生产依赖从 `apps/desktop` 出发，经这两个入口到达 `@hygiene/tools`。打包前从 `packages/skills` 发现并校验五个 Skill，同步到两套插件源目录，Antigravity 在打包时使用通用版内容。宿主决定什么时候读 Skill、取证、编辑和检查。即使没有插件，也可用 CLI 或单独阅读 Skill。
 
-`apps/ci/src/pipeline.ts` 负责预编排。它在进程内调用相同的 Tools，依赖 `@hygiene/verifier` 管理 worktree 和验证命令，按需调用 `@hygiene/agent-runtime`。runner 从 `@hygiene/skills` 加载对应领域的判断标准，重构时按语言补充示例。CI 无需 MCP 服务或桌面插件。
+`apps/ci/src/pipeline.ts` 负责预编排。它在进程内调用相同的 Tools，依赖 `@hygiene/verifier` 管理 worktree 和验证命令。CI 只执行确定性分析与修复，不依赖模型、MCP 服务或桌面插件。
 
 ## 分析契约
 
@@ -27,12 +27,12 @@
 
 ## CI 策略和结果
 
-用 `--policy` 显式传入[可信 JSON 策略](../examples/hygiene-ci.json)。相对文件名从 `--cwd` 解析。策略由 CI 维护，禁止直接采用不可信变更中的策略或命令。自动化运行环境应隔离凭据和网络。Git worktree 共享 Git 元数据，无法隔离任意进程。
+`audit` 不接受策略。门禁可选、修复必须在子命令后用 `--policy` 显式传入[可信 JSON 策略](../examples/hygiene-ci.json)。相对文件名从 `--cwd` 解析。策略由 CI 维护，禁止直接采用不可信变更中的策略或命令。自动化运行环境应隔离凭据和网络。Git worktree 共享 Git 元数据，无法隔离任意进程。
 
-- `audit` 返回同一份扫描报告。`--review` 有发现时才通过 acpx 评审，`review.candidateIds` 和摘要仅供判断。`agent` 可为 `claude`、`codex`、`antigravity`，可指定 `model`。模型调用需要在对应环境中能执行 `npx --no-install acpx` 并已配置后端。
+- `audit` 返回完整扫描报告。需要人工判断时，在宿主中使用 `hygiene-review`。
 - `quality-gate` 读取两份可信的完整报告。默认 `maxAdded=0`，即使总数持平也会拒绝新增 ID。两侧均未配置的可选检查带有 `[unconfigured]` 标记。`requireAllChecks=true` 也会拒绝这些警告。检查可用性变化、缺少工具、浅克隆的结构历史、空扫描范围或请求的命中次数缺失都会阻止通过。与仓库身份、提交的对应关系由 CI 保证，报告本身没有签名。
 - `auto-refactor` 必须提供报告、ID、恰好覆盖目标的文件清单和 `autoRefactor` 配置。默认最多 15 个文件，示例限制为 5。仅支持已跟踪的普通文件。对照原工作区内容版本，在临时 detached HEAD worktree 中运行可选 `setupCmd` 并重新扫描。安装依赖、恢复运行数据等准备工作不能改变源码或产生未忽略的新文件。
-- 确定性编辑来自复扫结果。共享修改需完整授权，重叠编辑被拒绝。`allowModel` 默认关闭。开启后其余发现可由只读 runner 提出精确文本替换，每处原文必须唯一，禁止越界、冲突或与确定性编辑共用文件。编排层核验源文件后写入。不会自动改名、创建文件或写入规则。
+- 确定性编辑来自复扫结果。共享修改需完整授权，重叠编辑被拒绝。所选项中有手动修复项时整批拒绝。
 - `typecheckCmd` 和 `testCmd` 均为必填命令，分别在 worktree 中运行。复扫沿用原分析范围。只有验证通过、已选 ID 消失、门禁通过且补丁非空、稳定、未越界时返回 `diffPatch`。异常或拒绝均无可导出补丁。退出前清理 worktree，原工作区与未提交的无关修改保留。
 
 标准输出为 JSON。退出码 0 表示审计完成或策略通过，1 表示拒绝，2 表示参数、证据格式、授权、配置或执行错误。失败时保留诊断日志，仅在成功时提取补丁。没有自动提交、推送、发布或创建 PR 的步骤。见 [CI 示例](../examples/ci.md)。

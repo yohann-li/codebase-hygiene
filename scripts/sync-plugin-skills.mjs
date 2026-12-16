@@ -1,28 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { discoverSkills, source } from './plugin-skills.mjs';
 
-const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(scriptDir, '..');
-const skillsSourceDir = path.join(repoRoot, 'packages', 'skills');
-
-const skillNames = ['hygiene-control-flow', 'hygiene-structure'];
-const targetRoots = [
-  path.join(repoRoot, 'plugins', 'agent-plugin', 'skills'),
-  path.join(repoRoot, 'plugins', 'claude-code-plugin', 'skills'),
-];
-
-for (const targetRoot of targetRoots) {
-  fs.mkdirSync(targetRoot, { recursive: true });
-  for (const skillName of skillNames) {
-    const src = path.join(skillsSourceDir, skillName);
-    const dest = path.join(targetRoot, skillName);
-    if (!fs.existsSync(src)) {
-      throw new Error(`Missing SSOT skill directory: ${src}`);
-    }
-    fs.rmSync(dest, { recursive: true, force: true });
-    fs.cpSync(src, dest, { recursive: true });
+// Validate every source before replacing either generated tree.
+const names = discoverSkills();
+for (const plugin of ['agent-plugin', 'claude-code-plugin']) {
+  const target = path.resolve(import.meta.dirname, '../plugins', plugin, 'skills');
+  fs.rmSync(target, { recursive: true, force: true });
+  for (const name of names) {
+    fs.cpSync(path.join(source, name), path.join(target, name), { recursive: true });
   }
+  console.log('Synced ' + plugin + ' skills: ' + names.join(', '));
 }
-
-console.log(`Synced skills (${skillNames.join(', ')}) to ${targetRoots.length} plugin targets.`);

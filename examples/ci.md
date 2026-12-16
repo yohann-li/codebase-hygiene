@@ -15,11 +15,11 @@ node "$CI_ENTRY" quality-gate --base "$OUT/base.json" --head "$OUT/head.json" \
   --policy "$POLICY" > "$OUT/gate.json"
 ```
 
-Store both audit files and gate output even on failure. A gate rejection exits 1. A malformed or incomparable input exits 2. Both must fail the job. For optional model recommendations, run `audit --review --policy "$POLICY"` with the same checkout and scope in an environment provisioned for acpx. Keep model output separate from approval.
+Store both audit files and gate output even on failure. A gate rejection exits 1. A malformed or incomparable input exits 2. Both must fail the job.
 
 ## Separately authorized repair job
 
-Use a protected job with a trusted copy of [the policy](hygiene-ci.json), the same head checkout and the saved head report. The supplied commands suit a pnpm project with build, typecheck and test scripts. Adjust them to the target. The worktree starts at HEAD without ignored dependencies. Use `setupCmd` to prepare it. The default example accepts captured edits only. To request model changes, explicitly enable `autoRefactor.allowModel` and provision acpx in the worktree environment.
+Use a protected job with a trusted copy of [the policy](hygiene-ci.json), the same head checkout and the saved head report. The supplied commands suit a pnpm project with build, typecheck and test scripts. Adjust them to the target. The worktree starts at HEAD without ignored dependencies. Use `setupCmd` to prepare it. Only rule-provided edits are supported. If any selected finding requires manual review, the entire request fails without exporting a patch. Use the desktop refactor workflow for manual changes.
 
 Supply approved IDs as a comma-separated value and the exact approved project-relative files as arguments. This example assumes one file. Use a fresh output directory per job.
 
