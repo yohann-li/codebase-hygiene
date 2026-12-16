@@ -5,19 +5,19 @@ import { execFileSync } from 'node:child_process';
 import { expect, it } from 'vitest';
 import { callers, coChange, cohesion, fileVersion, project, reportSchema, scan } from '../index.js';
 
-it('isolates the entire desktop production graph from automation', () => {
+it('isolates the CLI production graph from automation', () => {
   const seen = new Set<string>();
   function visit(name: string) {
     if (seen.has(name)) return;
     seen.add(name);
-    const dir = ['cli', 'mcp-server', 'desktop', 'ci'].includes(name) ? 'apps'
+    const dir = ['cli', 'ci'].includes(name) ? 'apps'
       : name.startsWith('adapter-') ? 'packages/adapters' : 'packages';
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, name, 'package.json'), 'utf8'));
     for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies })) {
       if (dep.startsWith('@hygiene/')) visit(dep.slice('@hygiene/'.length));
     }
   }
-  visit('desktop');
+  visit('cli');
   expect(seen.has('tools')).toBe(true);
   for (const name of ['ci', 'verifier', 'skills']) expect(seen.has(name)).toBe(false);
 });

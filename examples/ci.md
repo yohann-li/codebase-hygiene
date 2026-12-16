@@ -19,7 +19,7 @@ Store both audit files and gate output even on failure. A gate rejection exits 1
 
 ## Separately authorized repair job
 
-Use a protected job with a trusted copy of [the policy](hygiene-ci.json), the same head checkout and the saved head report. The supplied commands suit a pnpm project with build, typecheck and test scripts. Adjust them to the target. The worktree starts at HEAD without ignored dependencies. Use `setupCmd` to prepare it. Only rule-provided edits are supported. If any selected finding requires manual review, the entire request fails without exporting a patch. Use the desktop refactor workflow for manual changes.
+Use a protected job with a trusted copy of [the policy](hygiene-ci.json), the same head checkout and the saved head report. The supplied commands suit a pnpm project with build, typecheck and test scripts. Adjust them to the target. The worktree starts at HEAD without ignored dependencies. Use `setupCmd` to prepare it. Only rule-provided edits are supported. If any selected finding requires manual review, the entire request fails without exporting a patch. Use the local hygiene-refactor skill workflow for manual changes.
 
 Supply approved IDs as a comma-separated value and the exact approved project-relative files as arguments. This example assumes one file. Use a fresh output directory per job.
 

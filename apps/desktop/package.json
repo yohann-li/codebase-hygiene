@@ -1,9 +1,0 @@
-{
-  "name": "@hygiene/desktop",
-  "version": "0.2.0",
-  "private": true,
-  "dependencies": {
-    "@hygiene/cli": "workspace:*",
-    "@hygiene/mcp-server": "workspace:*"
-  }
-}

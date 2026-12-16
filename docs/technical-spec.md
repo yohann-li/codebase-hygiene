@@ -1,14 +1,14 @@
-# Hygiene 桌面与 CI 技术规范
+# Hygiene CLI 与 CI 技术规范
 
 ## 依赖边界
 
-`apps/cli` 和 `apps/mcp-server` 分别负责命令行和 stdio 协议。桌面端的生产依赖从 `apps/desktop` 出发，经这两个入口到达 `@hygiene/tools`。打包前从 `packages/skills` 发现并校验五个 Skill，同步到两套插件源目录，Antigravity 在打包时使用通用版内容。宿主决定什么时候读 Skill、取证、编辑和检查。即使没有插件，也可用 CLI 或单独阅读 Skill。
+`apps/cli` 负责命令行只读查询与预览，在进程内调用 `@hygiene/tools`。`packages/skills` 提供五个独立 Markdown Skill，宿主 Agent 决定什么时候阅读 Skill、调用 CLI 取证、编辑和检查。即使不调用 CLI，也可单独阅读 Skill 进行人工审查。
 
-`apps/ci/src/pipeline.ts` 负责预编排。它在进程内调用相同的 Tools，依赖 `@hygiene/verifier` 管理 worktree 和验证命令。CI 只执行确定性分析与修复，不依赖模型、MCP 服务或桌面插件。
+`apps/ci/src/pipeline.ts` 负责预编排。它在进程内调用相同的 Tools，依赖 `@hygiene/verifier` 管理 worktree 和验证命令。CI 只执行确定性分析与修复，不依赖模型。
 
 ## 分析契约
 
-分析根目录由调用方明确选择。MCP 的 `rootDir` 是绝对路径，受服务端 `HYGIENE_ROOT` 和客户端声明的 roots 约束。宿主没有声明 roots 时应设置 `HYGIENE_ROOT`。文件和扫描范围使用项目相对路径，拒绝上级目录、绝对路径和链接组件。CLI 和 CI 的报告及策略文件可放在项目之外。仅在可信仓库执行，加载 JS/TS 配置和运行项目分析器均可执行代码。
+分析根目录由调用方通过 `--cwd` 明确选择（默认当前工作目录）。文件和扫描范围使用项目相对路径，拒绝上级目录、绝对路径和链接组件。CLI 和 CI 的报告及策略文件可放在项目之外。仅在可信仓库执行，加载 JS/TS 配置和运行项目分析器均可执行代码。
 
 `hygiene.config.json`、`.mjs`、`.js`、`.ts` 按上述扩展名顺序查找。默认语言为 TypeScript。`architecture` 描述入口、架构和遗留代码位置，`baseline` 描述运行环境、版本和观察期，`guardrails` 只保留重复分支与内聚性判断。见[分析配置](../examples/hygiene.config.ts)。
 

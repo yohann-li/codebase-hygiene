@@ -6,7 +6,7 @@ export default defineConfig({
     style: 'feature-sliced',
     sharedThreshold: 3,
     legacyAclDir: 'packages/adapters/legacy',
-    entryBoundaries: ['apps/cli/src/**', 'apps/ci/src/**', 'apps/mcp-server/src/**'],
+    entryBoundaries: ['apps/cli/src/**', 'apps/ci/src/**'],
   },
   baseline: {
     browserslistOrEngines: 'node >= 22',

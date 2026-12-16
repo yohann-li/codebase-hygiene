@@ -20,10 +20,6 @@ describe('portable skills', () => {
     for (const file of ['SKILL.md', ...files.map((ref) => 'references/' + ref)]) {
       const source = read(name, file);
       expect(source.trim()).not.toBe('');
-      for (const plugin of ['agent-plugin', 'claude-code-plugin']) {
-        const target = path.resolve(root, '../../plugins', plugin, 'skills', name, file);
-        expect(fs.readFileSync(target, 'utf8')).toBe(source);
-      }
     }
   });
 
@@ -40,16 +36,19 @@ describe('portable skills', () => {
 });
 
 describe('workflow instructions', () => {
-  const server = fs.readFileSync(path.resolve(root, '../../apps/mcp-server/src/index.ts'), 'utf8');
-  const registered = new Set([...server.matchAll(/registerTool\('([^']+)'/g)].map((m) => m[1]));
+  const cli = fs.readFileSync(path.resolve(root, '../../apps/cli/src/index.ts'), 'utf8');
+  const registered = new Set([...cli.matchAll(/program\.command\('([^' ]+)/g)].map((m) => m[1]));
 
-  it.each(workflows)('references registered tools and documents limitations in %s', (name) => {
+  it.each(workflows)('references registered CLI commands and documents limitations in %s', (name) => {
     const md = read(name);
-    const tools = [...md.matchAll(/`(hygiene_\w+)`/g)].map((m) => m[1]);
-    expect(tools).toEqual(expect.arrayContaining(['hygiene_scan_control_flow', 'hygiene_scan_structure']));
-    for (const tool of tools) expect(registered.has(tool), tool).toBe(true);
+    const commands = [...md.matchAll(/`hygiene ([a-z-]+)\b/g)].map((m) => m[1]);
+    expect(commands).toContain('scan');
+    for (const cmd of commands) expect(registered.has(cmd), cmd).toBe(true);
+    for (const stale of ['hygiene_scan_', 'hygiene_compare', 'hygiene_suggest', 'hygiene_callers', 'hygiene_cohesion', 'hygiene_co_change', 'hygiene_rule_patches']) {
+      expect(md).not.toContain(stale);
+    }
     for (const domain of domains) expect(md).toContain(domain);
-    expect(md).toContain('rootDir');
+    expect(md).toContain('--paths');
     expect(md).toContain('unavailable');
     expect(md).toContain('warnings');
   });
@@ -59,7 +58,7 @@ describe('workflow instructions', () => {
   });
 
   it('distinguishes an incomplete review from a measured delta', () => {
-    expect(read('hygiene-review')).toMatch(/hygiene_compare.*added and removed IDs/s);
+    expect(read('hygiene-review')).toMatch(/hygiene compare.*added and removed IDs/s);
     expect(read('hygiene-review')).toContain('Never claim a scan delta from a head-only report');
   });
 
@@ -67,10 +66,10 @@ describe('workflow instructions', () => {
     const phases = read('hygiene-refactor').split(/^\d+\. /m).slice(1);
     expect(phases).toEqual([
       expect.stringContaining('baseline'),
-      expect.stringContaining('hygiene_suggest'),
+      expect.stringContaining('hygiene suggest'),
       expect.stringMatching(/preview-only.*explicit approval.*stop and request/s),
       expect.stringContaining('host editing tools'),
-      expect.stringMatching(/focused tests.*rescan.*hygiene_compare.*verification incomplete/s),
+      expect.stringMatching(/focused tests.*rescan.*hygiene compare.*verification incomplete/s),
     ]);
   });
 });

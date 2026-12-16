@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "hygiene": {
-      "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/runtime/node_modules/@hygiene/mcp-server/dist/index.js"]
-    }
-  }
-}

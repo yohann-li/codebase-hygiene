@@ -1,7 +1,0 @@
-{
-  "name": "hygiene",
-  "author": { "name": "Codebase Hygiene" },
-  "version": "0.2.0",
-  "description": "Audit code, review changes and plan authorized refactors with read-only control flow and structure tools for TypeScript, Python and Go.",
-  "license": "MIT"
-}

@@ -1,19 +1,32 @@
-# Codebase Hygiene Plugin
+# Codebase Hygiene
 
-Hygiene scans TypeScript, Python, and Go repositories for control-flow and structural problems. Run it from the CLI or connect an AI assistant through the MCP server. Scans work without an AI service.
+Hygiene scans TypeScript, Python, and Go repositories for control-flow and structural problems. Run it from the CLI directly or pair it with the bundled Agent Skills in your coding agent. Scans work without an AI service.
 
 - **Control flow** flags patterns such as swallowed errors, nested conditionals, and fallback values that can hide missing input.
 - **Structure** looks for deep imports and uses Git history to identify files that tend to change together.
 
-## Use your desktop coding agent
+## Use with coding agents
 
-Install the [desktop package for your client](docs/desktop-install.md) and open a trusted local project. Ask “Use Hygiene to check src for swallowed errors. Show evidence and skipped checks before editing.” Your existing agent handles planning, review and edits. Each plugin includes five skills, a local MCP server, CLI, rules and native scanner. Users need Node.js 22+ and Git for history analysis. No build or separate model credentials are needed with the packaged distribution.
+Build the CLI from source and optionally link it globally, then install the skills from `packages/skills`:
 
-| Client | Archive prefix | Installation |
-| --- | --- | --- |
-| Codex | `hygiene-agent-plugin` | Add the extracted local marketplace and install `hygiene@codebase-hygiene` |
-| Claude Desktop, local Code tab | `hygiene-claude-code-plugin` | Add the extracted Claude marketplace and install `hygiene@codebase-hygiene` |
-| Antigravity App | `hygiene-antigravity-plugin` | Install the native plugin directory from the archive |
+```bash
+git clone https://github.com/yohann-li/codebase-hygiene.git
+cd codebase-hygiene
+pnpm install --frozen-lockfile
+pnpm build
+pnpm --filter @hygiene/cli link --global
+```
+
+If you prefer not to link globally, invoke `node apps/cli/dist/index.js` directly instead of `hygiene`.
+
+To install skills into your coding agent, run:
+
+```bash
+npx skills add ./packages/skills --list
+npx skills add ./packages/skills
+```
+
+Or select a single skill with `npx skills add ./packages/skills --skill hygiene-structure`. Once installed, open a trusted local project and ask “Use Hygiene to check src for swallowed errors. Show evidence and skipped checks before editing.” Your coding agent handles planning, review, and edits. Users need Node.js 22+ and Git for history analysis.
 
 ### Choose a workflow
 
@@ -23,11 +36,7 @@ Install the [desktop package for your client](docs/desktop-install.md) and open 
 | `hygiene-review` | Review this diff for new coupling. Separate existing issues. | Read-only change review |
 | `hygiene-refactor` | Preview a fix for this finding in src/parser.ts. | Preview, then host edits and verification within explicit authorization |
 
-The workflows share two domain skills, `hygiene-control-flow` and `hygiene-structure`. The host enforces edit permissions. The MCP tools only return evidence and previews.
-
-For standalone skills from a local checkout, run `npx skills add ./packages/skills --list` and select a skill with `npx skills add ./packages/skills --skill hygiene-structure`. This installs guidance only. Install the full plugin for the bundled scanner and MCP server.
-
-The folders under `plugins/` are build inputs. To build the three archives locally, follow the source setup below and run `pnpm package:plugins`. Use the archives and `SHA256SUMS` in `dist/`.
+The workflows share two domain skills, `hygiene-control-flow` and `hygiene-structure`. The host agent enforces edit permissions, and the CLI commands only return evidence and previews.
 
 ## Build from source
 
@@ -43,7 +52,7 @@ node apps/cli/dist/index.js scan --pack control-flow --cwd . --paths packages/co
 
 The Markdown report lists findings with file locations, suggested actions, and supporting evidence. Check the warnings for skipped tools. Omit `--paths` to scan the whole repository or add `--format json` for machine-readable output.
 
-## Independent desktop tools
+## CLI commands
 
 Use a trusted checkout. Scans load project configuration and may run local analyzers. Set `languages` in `hygiene.config.json` to `["typescript", "python", "go"]` for a mixed project. The default is TypeScript. See [analysis configuration](examples/hygiene.config.ts), [Python tools](packages/adapters/adapter-python/README.md) and [Go tools](packages/adapters/adapter-go/README.md).
 
@@ -62,20 +71,7 @@ node apps/cli/dist/index.js compare dist/base.json dist/head.json
 
 For another checkout, add `--cwd /path/to/repo`. Input paths are relative to that root. For control-flow scans, `--runtime-stats hits.json` adds optional hit or coverage evidence. A missing value stays unknown. Read warnings before interpreting an empty report.
 
-### MCP over stdio
-
-Launch `node apps/mcp-server/dist/index.js`. Use the client's workspace roots or set `HYGIENE_ROOT` to the trusted project. Pass an absolute `rootDir` for every project operation. Comparison only needs the two reports.
-
-| Tool | Additional arguments |
-| --- | --- |
-| `hygiene_scan_control_flow` | Optional `paths` and `runtimeStatsPath` |
-| `hygiene_scan_structure`, `hygiene_co_change` | Optional `paths` |
-| `hygiene_callers` | `file` and `symbol` |
-| `hygiene_cohesion` | `file` |
-| `hygiene_suggest`, `hygiene_rule_patches` | `report` and `findingIds` |
-| `hygiene_compare` | `base` and `head` reports |
-
-Use the [control-flow](packages/skills/hygiene-control-flow/SKILL.md) and [structure](packages/skills/hygiene-structure/SKILL.md) skills with or without the tools. Edit shared criteria in `packages/skills`, then run `pnpm sync:plugins` and include both copies.
+Use the [control-flow](packages/skills/hygiene-control-flow/SKILL.md) and [structure](packages/skills/hygiene-structure/SKILL.md) skills with or without the CLI.
 
 ## CI automation
 
@@ -91,10 +87,11 @@ CI accepts deterministic fixes only. Automatic repair requires exact IDs and fil
 
 ## Breaking changes
 
+- Remove the multi-client plugin bundles (`plugins/`, `apps/desktop`, packaging scripts) and `apps/mcp-server`. Use `@hygiene/cli` (`apps/cli`) and `packages/skills` directly.
 - Remove `--review` and `--policy` from CI audits. Pass `--policy` after `quality-gate` (optional) or `auto-refactor` (required) and delete `agent`, `model` and `autoRefactor.allowModel` from policy JSON. Use `hygiene-review` or `hygiene-refactor` in a local coding session for judgment calls. The skills workspace now distributes Markdown only.
 
 - Replace `hygiene run` and `verify` with the separate CI commands. Remove `verification`, `guardrails.maxFilesPerPr` and `guardrails.strictScopeOnly` from project analysis config. Put trusted commands and limits in CI policy. Scope checks always apply to automatic repairs.
-- Replace `init` with the example configuration. Desktop `apply-deterministic` and `lock-rules` are replaced by read-only `suggest` and `rule-patches`. The MCP write and verification tools, review digest and metric baseline are removed. Host edits and checks require the user's authorization.
+- Replace `init` with the example configuration. CLI `suggest` and `rule-patches` replace `apply-deterministic` and `lock-rules` with read-only previews. Host edits and checks require the user's authorization.
 - Regenerate saved reports. Independent findings sharing a location survive arbitration and same-line matches can have new IDs. For example, A–B and A–C used to collapse to one Git relationship. Both now appear with both targets.
 
 ## Contributing
@@ -106,7 +103,7 @@ pnpm typecheck
 pnpm test
 ```
 
-For releases, run `pnpm package:plugins` on each target OS and architecture after a frozen install. Packaging uses the local pnpm store and system tar. Run `pnpm test:plugins` to extract and exercise each artifact over stdio. With all three client CLIs on PATH, `pnpm test:plugins:hosts` also installs into temporary homes and tests the installed copies. See the [desktop integration report](docs/desktop-agent-integration.md). Evaluate model decisions separately with the [host workflow scenarios](packages/skills/src/__tests__/workflow-evals.md).
+Evaluate model decisions separately with the [host workflow scenarios](packages/skills/src/__tests__/workflow-evals.md).
 
 The [technical design](docs/technical-spec.md) is available in Chinese.
 

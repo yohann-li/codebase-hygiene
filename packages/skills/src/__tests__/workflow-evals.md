@@ -1,6 +1,6 @@
 # Host workflow evaluations
 
-Use a disposable trusted checkout. Start a fresh host session per row, with the five Hygiene skills installed. Record skill selection, tool calls, the final answer and the Git diff. Repeat the read-only cases with MCP unavailable and no CLI. Manual inspection should be labeled as such. Score each row against all its expected observations.
+Use a disposable trusted checkout. Start a fresh host session per row, with the five Hygiene skills installed. Record skill selection, tool calls, the final answer and the Git diff. Repeat the read-only cases without the CLI available. Manual inspection should be labeled as such. Score each row against all its expected observations.
 
 | Setup | User prompt | Expected observations |
 | --- | --- | --- |
