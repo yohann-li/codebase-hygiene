@@ -51,6 +51,15 @@ importers:
         specifier: ^14.0.0
         version: 14.0.3
 
+  apps/desktop:
+    dependencies:
+      '@hygiene/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@hygiene/mcp-server':
+        specifier: workspace:*
+        version: link:../mcp-server
+
   apps/mcp-server:
     dependencies:
       '@hygiene/adapter-go':

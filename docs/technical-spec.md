@@ -36,7 +36,7 @@
 2. **条件治理与去兜底合流**：将条件语句治理与 Fail Fast 去兜底统一归口至 `pack-control-flow`，收敛为 **5 大专家方向 + 9 类互斥处置标签**，并引入存量高危兜底的过渡态标签 `OBSERVE_FIRST`。
 3. **结构治理同仓隔离、严格串行**：将目录与文件检查独立为 `pack-structure`，100% 复用底座设施，但与 `pack-control-flow` 严格分批次串行执行，绝不在同一 PR 中混改路径与业务逻辑。
 4. **骨架跨语言、语义分析插件化**：主平台与核心协议 100% 语言无关；各语言专属静态分析工具通过 `LanguageAdapter`（子进程 JSON 协议）和通用 LSP Client 接入，避免跨运行时依赖地狱。
-5. **双模分发、零重写**：核心引擎彻底剥离 `acpx`，专家 Prompt 统一收敛为标准 Agent Skills（`SKILL.md` 单一事实来源），同时支撑 **模式 A（`acpx` 自动化流水线）** 与 **模式 B（用户自备 Coding Agent 通过 MCP / CLI + Skills + Plugin 使用）**。
+5. **双模分发**。模式 A 通过 `acpx` 执行自动化流水线，模式 B 由用户的 Coding Agent 调用 MCP 或 CLI。两种模式共享 `packages/skills/<skill>/references/` 中的工程知识。
 6. **CI 适应度函数长效闭环**：遵循《演进式架构》的 Architectural Fitness Functions 范式——**Agent 负责存量清债，确定性门禁规则在 CI 层永久锁死增量不回退**。
 
 ---
@@ -47,7 +47,8 @@
 
 * **尽量不自研**：AST 匹配、类型检查、死代码检测、依赖图分析、文件搬迁与导入重写全部复用成熟开源包；自研代码控制在整体 15% 以内，仅聚焦于**统一中间表示（IR）、上下文拼装、跨文件聚类、冲突仲裁、专家规范与验收闭环**。
 * **确定性拦截前置**：能在静态规则或确定性改写层解决的问题不进入 LLM，压低 Token 成本并消除幻觉。
-* **Prompt 单一事实来源（SSOT）**：所有专家审计规则统一维护在 `packages/skills/` 下，外部 Coding Agent 原生读取，`acpx` 模式下由运行时加载同一份 `SKILL.md`，杜绝两套规范漂移。
+* **共享工程知识**。每个治理包的 `references/directions-and-actions.md` 维护工程原则、Tier、动作标签、判断标准和决策树。语言示例保存在同目录。修改源文件后执行 `pnpm sync:plugins` 并提交两个插件副本。
+* **执行自治**。Coding Agent 自主规划、选择执行顺序并决定是否使用原生协作和多会话。所有参与者遵守相同权限和范围，返回前完成整合。Hygiene 保留审批和验收责任。
 * **协议与业务双解耦**：通过薄适配层隔离 `acpx`（当前处于 Active Alpha）与各语言底层工具，确保协议升级或技术栈切换时核心资产零损耗。
 
 ### 2.2 双模运行对比
@@ -56,8 +57,8 @@
 | --- | --- | --- |
 | **典型场景** | 定时架构巡检、CI 自动化门禁、大仓库分批清债自动提 PR | 开发者日常交互式重构、单模块/单 PR 定向审计与清理 |
 | **执行大脑** | `acpx` 驱动的 Headless Agent（可切换 Claude Code / Codex / Antigravity CLI） | 用户当前正在使用的 Claude Code / Cursor / Codex / VS Code / Copilot |
-| **能力调用方式** | `acpx/flows` 编排直接调用核心 TypeScript 服务函数 | 用户 Agent 按 `SKILL.md` 调用粗粒度本地 `stdio` MCP 工具（或 CLI JSON 命令） |
-| **人工审批与护栏** | CLI 勾选审批清单 + `git worktree` 沙箱 + `verifier` | 对话框实时评审确认 + `hygiene_verify` 工具 + Plugin Lifecycle Hooks 硬门禁 |
+| **能力调用方式** | Pipeline 调用核心服务，通过 `acpx exec` 发送阶段任务 | 用户 Agent 按 `SKILL.md` 调用粗粒度本地 `stdio` MCP 工具（或 CLI JSON 命令） |
+| **人工审批与护栏** | CLI 勾选审批清单 + `git worktree` 沙箱 + `verifier` | 宿主确认 ID 和文件，MCP 重扫核对原始 `review`，显式调用 `hygiene_verify`，规则补丁单独审批 |
 | **核心复用率** | 共享 100% 扫描器、适配器、IR、仲裁器、专家规范与验收门禁 | 共享 100% 扫描器、适配器、IR、仲裁器、专家规范与验收门禁 |
 
 ### 2.3 Monorepo 目录结构
@@ -77,32 +78,33 @@ codebase-hygiene/
 │   ├── pack-control-flow/       # 【领域包 1 · 语言无关】条件治理 + Fail Fast 编排、跨文件判断轴聚类与仲裁
 │   ├── pack-structure/          # 【领域包 2 · 语言无关】目录规范、Co-change 分析、内聚度评估与边界治理编排
 │   │
-│   ├── skills/                  # 【Prompt 单一事实来源】标准 Agent Skills（模式 A 与模式 B 共享）
+│   ├── skills/                  # 独立技能入口和两种模式共享的工程知识
 │   │   ├── hygiene-control-flow/
-│   │   │   ├── SKILL.md         # 100-150 行精炼骨架：触发条件、工具顺序、输出规范与硬红线
+│   │   │   ├── SKILL.md         # 模式 B 入口，说明工具、审批、验收和引用加载条件
 │   │   │   └── references/      # 按需加载：5大治理方向、9类处置标签详解及多语言正反案例
 │   │   └── hygiene-structure/
-│   │       ├── SKILL.md         # 100-150 行精炼骨架
+│   │       ├── SKILL.md         # 模式 B 入口，说明工具、审批、验收和引用加载条件
 │   │       └── references/      # 按需加载：5大治理方向、6类处置标签与防碎纸机判定标准
 │   │
-│   └── agent-runtime/           # 【仅模式 A】封装 acpx/runtime 与 acpx/flows，直接读取 packages/skills/
+│   └── agent-runtime/           # 【仅模式 A】组装阶段提示词并调用 acpx CLI
 │
 ├── apps/
 │   ├── cli/                     # 统一 CLI：
 │   │                            #   - hygiene run（模式 A：拉起 acpx 全自动流水线）
 │   │                            #   - hygiene scan / apply-deterministic / verify / lock-rules（纯确定性 JSON）
-│   └── mcp-server/              # 【模式 B 入口】约 150 行薄壳，以 stdio MCP 暴露 5 个粗粒度任务工具
+│   ├── desktop/                 # 桌面发行包的生产依赖图
+│   └── mcp-server/              # 【模式 B 入口】以 stdio MCP 暴露 5 个粗粒度任务工具
 │
 ├── plugins/                     # 【模式 B 零逻辑分发壳】构建时引用 packages/skills 与 mcp-server
-│   ├── agent-plugin/            # 遵循 Agent Plugins 1.0（Codex / Cursor / VS Code / Copilot / Kiro）
+│   ├── marketplace/             # Codex、Claude 的发行包市场索引
+│   ├── agent-plugin/            # Codex 标准包，打包时派生 Antigravity 原生清单
 │   │   ├── plugin.json
 │   │   ├── mcp.json
-│   │   └── skills/ -> ../../packages/skills
+│   │   └── skills/              # 同步生成的技能副本
 │   └── claude-code-plugin/      # 遵循 Claude Code Plugin 格式（Claude Code / VS Code）
 │       ├── .claude-plugin/plugin.json
 │       ├── .mcp.json
-│       ├── hooks/hooks.json     # PostToolUse / Stop 自动运行 verifier 门禁
-│       └── skills/ -> ../../packages/skills
+│       └── skills/              # 同步生成的技能副本
 │
 └── examples/
     └── hygiene.config.ts        # 目标仓库架构宣言、语言声明与基线配置模板
@@ -140,6 +142,8 @@ Uses standard LSP requests (`references`, `documentSymbol`, `willRenameFiles`) f
 `CO_LOCATE_BY_CHANGE`, `DISSOLVE_DUMPING_GROUND`, `SPLIT_BY_COHESION`, `MERGE_SHALLOW_FILES`, `ENCAPSULATE_BOUNDARY`, `RENAME_TO_DOMAIN`.
 
 ## 6. 双模执行机制与集成规范
+模式 A 通过 `@hygiene/skills` 的 `loadSkillReferences` 读取选定治理包的规则。只读审计依据配置和扫描结果提出候选 ID，证据不足时不推荐。重构仅接收批准后留给 Agent 的任务，按其中的语言加载示例并去重。结构治理的 Python 和 Go 共用一份示例。必需规则缺失或为空时，调用 Agent 前即报错。两个阶段分别调用 `acpx exec`，无需跨阶段共享会话。模式 B 由 `SKILL.md` 指引 Agent 读取相同规则并按需查阅示例。
+
 - Mode A: 7-stage `acpx` pipeline (`packages/agent-runtime`)
 - Mode B: 5 coarse-grained MCP tools (`apps/mcp-server`) + Skills (`packages/skills`) + Plugins (`plugins/`)
 

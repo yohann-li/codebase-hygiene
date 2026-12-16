@@ -1,7 +1,7 @@
 {
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "hygiene",
   "version": "0.1.0",
-  "description": "Codebase Hygiene Engine: control-flow governance, Fail Fast boundaries, and change-cohesive structure governance.",
-  "skills": "./skills",
-  "mcpServers": "./mcp.json"
+  "description": "Audit control flow and structure in TypeScript, Python and Go. Review evidence before applying and verifying local changes.",
+  "license": "MIT"
 }

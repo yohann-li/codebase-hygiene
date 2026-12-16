@@ -1,5 +1,22 @@
 # Control-Flow Governance: 5 Directions & 9 Mutually Exclusive Actions
 
+## Audit Tiers
+
+- **Tier A (High Confidence, Safe)**: Proven dead by type system or `baseline`, silent empty `catch`, or semantics-preserving guard-clause flattening.
+- **Tier B (Verify or Observe)**: Legacy compatibility branches, external field fallbacks, or cross-file polymorphism awaiting human confirmation or runtime evidence.
+- **Tier C (Keep)**: Valid core business rules or required entry-boundary validation (only `FLATTEN_ONLY` allowed if deeply nested).
+
+## Decision tree
+
+Use the directions in priority order. Cite the evidence for the chosen action.
+
+- For defensive checks, trace callers and check `architecture.entryBoundaries`. If callers or types guarantee a valid value, consider `DELETE`. For untrusted HTTP, database, webhook or environment data, prefer `HOIST_TO_BOUNDARY`.
+- For legacy compatibility, missing runtime hits (`runtimeHits30d` null or absent) are not proof of dead code. Use `OBSERVE_FIRST` or `QUARANTINE_ACL` until evidence supports removal.
+- For swallowed errors, propagate failures unless a documented recovery policy warrants `EXPLICIT_DEGRADE`. Never add silent defaults such as `?? 0`, `|| []`, `opts = {}` or empty catches.
+- For repeated decisions, prefer data modeling before abstraction. Require scanner evidence of the same axis in at least three independent files for `CONSOLIDATE_POLY`.
+- For valid domain rules, preserve semantics. Only flatten where the nesting warrants it.
+- After deletion, clean up orphaned helpers, imports and obsolete tests within the approved scope. Report any required out-of-scope cleanup.
+
 ## The 5 Progressive Directions
 
 1. **Direction 1 — Deletion, Contract Enforcement & Boundary Normalization**

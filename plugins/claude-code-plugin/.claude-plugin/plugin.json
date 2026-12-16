@@ -1,8 +1,7 @@
 {
   "name": "hygiene",
+  "author": { "name": "Codebase Hygiene" },
   "version": "0.1.0",
-  "description": "Codebase Hygiene Engine: control-flow governance, Fail Fast boundaries, and change-cohesive structure governance.",
-  "skills": "./skills",
-  "mcpServers": "./.mcp.json",
-  "hooks": "./hooks/hooks.json"
+  "description": "Audit control flow and structure in TypeScript, Python and Go. Review evidence before applying and verifying local changes.",
+  "license": "MIT"
 }

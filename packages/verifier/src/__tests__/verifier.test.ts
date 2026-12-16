@@ -10,6 +10,23 @@ import { detectGitChangedFiles, verifyChanges } from '../index.js';
 const execFileAsync = promisify(execFile);
 
 describe('@hygiene/verifier', () => {
+  it('runs node verification when a desktop host omits Node from PATH', async () => {
+    const original = process.env.PATH;
+    try {
+      process.env.PATH = os.tmpdir();
+      const result = await verifyChanges({
+        rootDir: os.tmpdir(),
+        config: {
+          ...DEFAULT_HYGIENE_CONFIG,
+          verification: { typecheckCmd: 'node --version', testCmd: 'node --version' },
+        },
+      });
+      expect(result.checks.map((c) => c.output)).toEqual([process.version, process.version]);
+    } finally {
+      process.env.PATH = original;
+    }
+  });
+
   it.each([undefined, { findingsCount: 0 }])('rejects incomplete current metrics %j', async (currentMetrics) => {
     const result = await verifyChanges({
       rootDir: process.cwd(), config: DEFAULT_HYGIENE_CONFIG, skipCommands: true,

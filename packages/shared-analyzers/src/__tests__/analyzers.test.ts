@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   attachRuntimeStats,
+  collectTargetFiles,
   parseCoChangeLog,
   parseRuntimeStats,
   runAstGrepRules,
@@ -12,6 +13,20 @@ import {
 } from '../index.js';
 
 describe('@hygiene/shared-analyzers', () => {
+  it('skips linked directories during recursive workspace scans', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-links-'));
+    try {
+      const src = path.join(dir, 'src');
+      fs.mkdirSync(src);
+      fs.writeFileSync(path.join(src, 'inside.ts'), '');
+      fs.writeFileSync(path.join(dir, 'outside.ts'), '');
+      fs.symlinkSync(dir, path.join(src, 'loop'), 'junction');
+      expect(collectTargetFiles(dir, ['src'], ['.ts'])).toEqual([path.join(src, 'inside.ts')]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('runs ast-grep YAML rules on TypeScript source files', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-sg-'));
     try {

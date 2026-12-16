@@ -1,5 +1,21 @@
 # Structure Governance: 5 Directions & 6 Mutually Exclusive Actions
 
+## Audit Tiers
+
+- **Tier A (High Confidence, Safe)**: Lossless domain renames or dead orphan boundary cleanups backed by deterministic tooling.
+- **Tier B (Verify Before Moving)**: Co-location by co-change, dumping-ground dissolution, cohesion splits, shallow merges, and cycle breaking.
+- **Tier C (Keep)**: Cohesive deep modules or intentional architectural facades.
+
+## Decision tree
+
+Require objective scanner evidence for each recommendation. Preserve behavior, imports and public contracts throughout a structure change.
+
+- Check `architecture.style` and trace callers to establish ownership. Use `architecture.sharedThreshold` (default 3 independent domains) for shared code. Keep code below that threshold with its primary domain.
+- For distant files, check shared commits and co-change scores before co-locating them. For unrelated exports, route each to its owning domain. Renaming `utils` to `misc` leaves the problem intact.
+- For cycles or deep imports, identify the violated boundary and expose a public facade.
+- For split candidates, require disconnected symbol components or independent co-change clusters. Reject aesthetics and line count alone. For wrappers, check caller count, exports and independent reuse before merging.
+- For naming violations, choose a domain name and preserve all references. Check for broken imports and dependency regressions. Leave conditional logic and error handling unchanged.
+
 ## The 5 Directions
 
 1. **Direction 1 — Business Domain Over Technical Layering**

@@ -82,7 +82,7 @@ describe('@hygiene/agent-runtime', () => {
   ] as const)('never falls back to all Tier A for %s', async (stdout, expected) => {
     const runner = new AcpxAgentRunner(async () => stdout);
     const audit = await runner.runReadOnlyAudit({
-      cwd: process.cwd(), agent: 'codex', pack: 'control-flow', skillMarkdown: '',
+      cwd: process.cwd(), agent: 'codex', pack: 'control-flow',
       config: TEST_CONFIG,
       findings: ['one', 'two'].map((id) => ({
         id, language: 'typescript', pack: 'control-flow', scope: 'file', ruleId: 'test',
@@ -119,7 +119,7 @@ describe('@hygiene/agent-runtime', () => {
     });
     const request = {
       agent: 'antigravity' as const, model: 'gemini-4-neon', config: TEST_CONFIG,
-      skillMarkdown: '', pack: 'control-flow' as const,
+      pack: 'control-flow' as const,
     };
     await expect(runner.runReadOnlyAudit({ ...request, cwd: '.', findings: [] }))
       .rejects.toThrow('acpx antigravity audit failed: Model unavailable');
@@ -135,12 +135,44 @@ describe('@hygiene/agent-runtime', () => {
       throw Object.assign(new Error('process failed'), { code: 5, stdout: '' });
     });
     await expect(runner.runReadOnlyAudit({
-      cwd: '.', agent: 'antigravity', config: TEST_CONFIG, pack: 'control-flow', findings: [],
-      skillMarkdown: '## Mandatory Execution Order\nRescan\n## Audit Tiers\nReview A',
+      cwd: '.', agent: 'antigravity', config: TEST_CONFIG, pack: 'control-flow',
+      findings: [{
+        id: 'audit-id', language: 'typescript', pack: 'control-flow', scope: 'file', ruleId: 'test',
+        targets: [{ filePath: 'a.ts' }], evidence: { staticSignals: [] },
+        confidence: 'high', autofixable: false,
+      }],
     })).rejects.toThrow(/permission denied/i);
-    expect(received).toContain('Review A');
-    expect(received).not.toContain('Rescan');
-    expect(received).toContain('Do not use tools');
+    expect(received).toContain('audit-id');
+    expect(received).toContain('OBSERVE_FIRST');
+    expect(received).toContain('## Decision tree');
+    expect(received).toContain('approvedIds');
+    expect(received).toContain('Do not access files');
+    expect(received).toContain('whether to collaborate');
+    expect(received).not.toMatch(/Trigger Conditions|hygiene_scan_|Refactoring Examples|SPLIT_BY_COHESION/);
+  });
+
+  it('scopes refactoring to approved work and supplies configuration and relevant examples', async () => {
+    let received = '';
+    const runner = new AcpxAgentRunner(async (_cwd, _agent, _mode, prompt) => {
+      received = prompt;
+      throw new Error('stop after capturing prompt');
+    });
+    await expect(runner.runRefactorInSandbox({
+      worktreeCwd: '.', agent: 'codex', config: TEST_CONFIG, pack: 'structure',
+      approvedFindings: [{
+        id: 'structure-id', language: 'go', pack: 'structure', scope: 'file', ruleId: 'test',
+        targets: [{ filePath: 'a.go' }], evidence: { staticSignals: [] },
+        confidence: 'high', autofixable: false,
+      }],
+    })).rejects.toThrow('stop after capturing prompt');
+    expect(received).toContain('structure-id');
+    expect(received).toContain('SPLIT_BY_COHESION');
+    expect(received).toContain('Multi-Language Structure');
+    expect(received).toContain(JSON.stringify(TEST_CONFIG, null, 2));
+    expect(received).toContain('assigned worktree');
+    expect(received).toContain('same permissions and scope');
+    expect(received).toContain('whether to collaborate');
+    expect(received).not.toMatch(/Trigger Conditions|hygiene_scan_|approvedIds|OBSERVE_FIRST/);
   });
 
   it('supports dryRun without invoking runner or mutating worktrees', async () => {

@@ -1,0 +1,12 @@
+{
+  "name": "codebase-hygiene",
+  "owner": { "name": "Codebase Hygiene" },
+  "metadata": { "description": "Local control flow and structure audits with verified fixes." },
+  "plugins": [
+    {
+      "name": "hygiene",
+      "source": "./plugins/claude-code-plugin",
+      "description": "Review and verify local control flow and structure changes."
+    }
+  ]
+}

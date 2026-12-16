@@ -30,3 +30,30 @@ export function loadSkillMarkdown(skillName: HygieneSkillName): string {
   }
   return fs.readFileSync(skillPath, 'utf8');
 }
+
+const EXAMPLES = {
+  'hygiene-control-flow': [
+    { languages: ['typescript'], file: 'examples-typescript.md' },
+    { languages: ['python'], file: 'examples-python.md' },
+    { languages: ['go'], file: 'examples-go.md' },
+  ],
+  'hygiene-structure': [
+    { languages: ['python', 'go'], file: 'examples-multilang.md' },
+  ],
+} satisfies Record<HygieneSkillName, { languages: string[]; file: string }[]>;
+
+export function loadSkillReferences(
+  skill: HygieneSkillName,
+  exampleLanguages: readonly string[] = [],
+): string {
+  const files = ['directions-and-actions.md'];
+  for (const { languages, file } of EXAMPLES[skill]) {
+    if (languages.some((language) => exampleLanguages.includes(language))) files.push(file);
+  }
+  return files.map((file) => {
+    const source = path.join(getSkillDir(skill), 'references', file);
+    const content = fs.readFileSync(source, 'utf8').trim();
+    if (!content) throw new Error(`Empty skill reference: ${source}`);
+    return content;
+  }).join('\n\n');
+}

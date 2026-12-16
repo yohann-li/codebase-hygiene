@@ -1,4 +1,5 @@
 import { exec, execFile } from 'node:child_process';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import {
   normalizeToPosixPath,
@@ -101,6 +102,11 @@ async function runVerificationCommand(
   try {
     const { stdout, stderr } = await execAsync(command, {
       cwd,
+      // Desktop hosts can launch Node by absolute path without putting it on PATH.
+      env: {
+        ...process.env,
+        PATH: [process.env.PATH, path.dirname(process.execPath)].filter(Boolean).join(path.delimiter),
+      },
       timeout: 120_000,
       maxBuffer: 8 * 1024 * 1024,
     });

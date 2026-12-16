@@ -395,7 +395,8 @@ export function collectTargetFiles(
 
   function walk(currentPath: string): void {
     if (!fs.existsSync(currentPath)) return;
-    const stat = fs.statSync(currentPath);
+    const stat = fs.lstatSync(currentPath);
+    if (stat.isSymbolicLink()) return;
     if (stat.isFile()) {
       if (extSet.has(path.extname(currentPath).toLowerCase())) {
         const norm = path.resolve(currentPath);

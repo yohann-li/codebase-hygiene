@@ -1,6 +1,7 @@
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Finding, HygieneConfig, PackType } from '@hygiene/core';
+import { loadSkillReferences } from '@hygiene/skills';
 import { detectGitChangedFiles } from '@hygiene/verifier';
 
 const execAsync = promisify(exec);
@@ -13,7 +14,6 @@ export interface AgentAuditRequest {
   agent: AgentBackend;
   model?: string;
   pack: PackType;
-  skillMarkdown: string;
   config: HygieneConfig;
   findings: Finding[];
   timeoutMs?: number;
@@ -30,7 +30,6 @@ export interface AgentRefactorRequest {
   agent: AgentBackend;
   model?: string;
   pack: PackType;
-  skillMarkdown: string;
   config: HygieneConfig;
   approvedFindings: Finding[];
   timeoutMs?: number;
@@ -168,12 +167,22 @@ async function runAcpxCli(
   return stdout;
 }
 
-// The pipeline handles scanning, approval, verification and rule generation.
-// Only send the review criteria to the agent running an individual stage.
-function reviewCriteria(skill: string): string {
-  return skill.split(/(?=^## )/m)
-    .filter((section) => /^## (Non-Negotiable Engineering Guardrails|Audit Tiers|\d+ Mutually Exclusive Action Tags)/.test(section))
-    .join('\n');
+function stageContext(
+  request: AgentAuditRequest | AgentRefactorRequest,
+): string {
+  const refactor = 'approvedFindings' in request;
+  const findings = refactor ? request.approvedFindings : request.findings;
+  const languages = refactor ? findings.map((finding) => finding.language) : [];
+  return [
+    'Choose your own plan, execution order, and whether to collaborate or use multiple sessions.',
+    'Use available native capabilities within this stage. All participants inherit the same permissions and scope.',
+    'Integrate all contributions and finish any delegated work before returning.',
+    loadSkillReferences(`hygiene-${request.pack}`, languages),
+    '## Repository configuration',
+    JSON.stringify(request.config, null, 2),
+    refactor ? '## Approved findings' : '## Findings for read-only review',
+    JSON.stringify(findings, null, 2),
+  ].join('\n\n');
 }
 
 export class AcpxAgentRunner implements AgentRunner {
@@ -198,20 +207,9 @@ export class AcpxAgentRunner implements AgentRunner {
   ): Promise<AgentAuditResponse> {
     const prompt = [
       'The pipeline has already scanned the repository. Perform only the read-only audit step.',
-      'Do not use tools, access files, or request permissions. Evaluate the supplied evidence only.',
-      'Return an empty candidate list if the evidence is insufficient.',
-      reviewCriteria(request.skillMarkdown),
-      '',
-      '## Repository Baseline Config',
-      '```json',
-      JSON.stringify(request.config, null, 2),
-      '```',
-      '',
-      '## Deterministic Findings to Audit (Read-Only)',
-      '```json',
-      JSON.stringify(request.findings, null, 2),
-      '```',
-      '',
+      'Evaluate only the supplied evidence. Do not access files, edit code, run commands, or request permissions.',
+      'Exclude unsupported candidates. If evidence is insufficient, return an empty candidate list.',
+      stageContext(request),
       'Review only the supplied findings in read-only mode. Your final answer must be a single JSON object, without code fences, with text (Markdown summary) and approvedIds (candidate IDs for human review only).',
     ].join('\n');
 
@@ -240,17 +238,10 @@ export class AcpxAgentRunner implements AgentRunner {
     request: AgentRefactorRequest,
   ): Promise<AgentRefactorResponse> {
     const prompt = [
-      'The pipeline has completed scanning, audit, approval and deterministic fixes.',
-      'Perform ONLY the scoped refactoring step in this worktree. Edit the approved files directly.',
-      'Do not create plans, artifacts or reports on disk.',
-      'The pipeline will verify and generate rules after you finish. Do not invoke hygiene, install tools, commit, or generate rules.',
-      reviewCriteria(request.skillMarkdown),
-      '',
-      '## Approved Findings (Strict Scope Only)',
-      '```json',
-      JSON.stringify(request.approvedFindings, null, 2),
-      '```',
-      '',
+      'Resolve the approved findings in the assigned worktree. Preserve existing deterministic fixes.',
+      'Hygiene owns verification and rule generation. Do not invoke Hygiene, install tools, commit, or write reports to disk.',
+      stageContext(request),
+      'Report completed IDs, unresolved issues and checks performed. Flag changes needing wider scope without making them.',
       `Apply ONLY these approved findings. Never modify files outside approved targets (maxFilesPerPr=${request.config.guardrails.maxFilesPerPr}).`,
     ].join('\n');
 

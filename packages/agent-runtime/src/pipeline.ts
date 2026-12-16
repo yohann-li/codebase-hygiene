@@ -11,7 +11,6 @@ import type {
 } from '@hygiene/core';
 import { scanControlFlowPack } from '@hygiene/pack-control-flow';
 import { scanStructurePack } from '@hygiene/pack-structure';
-import { loadSkillMarkdown } from '@hygiene/skills';
 import {
   cleanupWorktreeSandbox,
   createWorktreeSandbox,
@@ -93,10 +92,6 @@ export async function runAutomatedPipeline(
   // Stage 1 & 2: Deterministic Collection + Conflict Arbitration
   const scanReport = await runPackScan(resolvedRoot, options, true);
 
-  const skillName =
-    options.pack === 'control-flow' ? 'hygiene-control-flow' : 'hygiene-structure';
-  const skillMarkdown = loadSkillMarkdown(skillName);
-
   // Stage 3: Read-only audit (skipped in dry-run)
   if (options.dryRun) {
     notes.push('Dry-run mode: skipped acpx execution and worktree mutation.');
@@ -120,7 +115,6 @@ export async function runAutomatedPipeline(
       agent,
       model: options.model,
       pack: options.pack,
-      skillMarkdown,
       config: options.config,
       findings: scanReport.findings,
     });
@@ -190,7 +184,6 @@ export async function runAutomatedPipeline(
         agent,
         model: options.model,
         pack: options.pack,
-        skillMarkdown,
         config: options.config,
         approvedFindings: remaining,
       });

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -48,6 +49,12 @@ export function e() { return 5; }
       'utf8',
     );
 
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: tmpDir });
+    git('init', '-q', '-b', 'codex/fixture');
+    git('config', 'core.autocrlf', 'false');
+    git('add', '.');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture');
+
     const { server } = createHygieneMcpServer(tmpDir);
     const client = new Client({ name: 'test-client', version: '0.1.0' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -73,6 +80,29 @@ export function e() { return 5; }
       };
       expect(cfReport.pack).toBe('control-flow');
       expect(cfReport.findings.some((f) => f.ruleId === 'ts-silent-catch')).toBe(true);
+      const { review, baselineMetrics, findings } = JSON.parse(cfText);
+      expect(baselineMetrics).toEqual({
+        pack: 'control-flow', paths: ['src'], findingsCount: findings.length,
+      });
+      for (const args of [
+        {}, { rootDir: '.' }, { rootDir: tmpDir, paths: ['../other'] },
+        { rootDir: tmpDir, runtimeStatsPath: '../stats.json' },
+        { rootDir: tmpDir, paths: ['missing'] },
+      ]) {
+        const invalid = await client.callTool({ name: 'hygiene_scan_control_flow', arguments: args });
+        expect(invalid.isError).toBe(true);
+      }
+      const apply = (changes: Record<string, unknown>) => client.callTool({
+        name: 'hygiene_apply_deterministic',
+        arguments: {
+          rootDir: tmpDir, scope: ['src/utils.ts'], findingIds: [findings[0].id], review, ...changes,
+        },
+      });
+      expect((await apply({ scope: ['src'] })).isError).toBe(true);
+      expect((await apply({ findingIds: ['unknown'] })).isError).toBe(true);
+      expect((await apply({ review: { ...review, paths: [] } })).isError).toBe(true);
+      expect((await apply({ review: { ...review, version: 'old' } })).isError).toBe(true);
+      expect((await apply({})).isError).toBeFalsy();
 
       const strRes = await client.callTool({
         name: 'hygiene_scan_structure',
@@ -92,7 +122,6 @@ export function e() { return 5; }
         name: 'hygiene_lock_rules',
         arguments: {
           acceptedFindings: cfReport.findings,
-          apply: false,
           rootDir: tmpDir,
         },
       });
@@ -103,10 +132,19 @@ export function e() { return 5; }
       };
       expect(lockPayload.applied).toBe(false);
       expect(lockPayload.patches.some((p) => p.tool === 'typescript-eslint')).toBe(true);
+      const incomplete = await client.callTool({
+        name: 'hygiene_lock_rules',
+        arguments: {
+          rootDir: tmpDir, acceptedFindings: findings,
+          approval: { scope: ['.ls-lint.yml'], digest: JSON.parse(lockText).digest },
+        },
+      });
+      expect(incomplete.isError).toBe(true);
+      expect(fs.existsSync(path.join(tmpDir, '.ls-lint.yml'))).toBe(false);
 
       const verifyRes = await client.callTool({
         name: 'hygiene_verify',
-        arguments: { scope: [], rootDir: tmpDir },
+        arguments: { scope: ['src/utils.ts'], rootDir: tmpDir },
       });
       const verifyText = (verifyRes.content as Array<{ type: string; text: string }>)[0]!.text;
       const verifyPayload = JSON.parse(verifyText) as { status: string };
@@ -114,7 +152,7 @@ export function e() { return 5; }
       for (const findingsCount of [0, cfReport.findings.length]) {
         const response = await client.callTool({
           name: 'hygiene_verify',
-          arguments: { scope: ['src/utils.ts'], baselineMetrics: { findingsCount } },
+          arguments: { rootDir: tmpDir, scope: ['src/utils.ts'], baselineMetrics: { findingsCount } },
         });
         const payload = JSON.parse((response.content as { text: string }[])[0]!.text);
         expect(payload.status).toBe(findingsCount ? 'PASS' : 'REJECT');
@@ -125,9 +163,13 @@ export function e() { return 5; }
       try {
         const response = await client.callTool({
           name: 'hygiene_apply_deterministic',
-          arguments: { rootDir: other, findingIds: [JSON.parse(cfText).findings[0].id] },
+          arguments: {
+            rootDir: other, findingIds: [JSON.parse(cfText).findings[0].id],
+            scope: ['src/utils.ts'], review: JSON.parse(cfText).review,
+          },
         });
-        expect(JSON.parse((response.content as { text: string }[])[0]!.text)).toEqual([]);
+        expect(response.isError).toBe(true);
+        expect(JSON.stringify(response.content)).toContain('outside the configured workspace');
       } finally {
         fs.rmSync(other, { recursive: true, force: true });
       }
@@ -210,7 +252,6 @@ export function e() { return 5; }
         name: 'hygiene_lock_rules',
         arguments: {
           acceptedFindings: cfReport.findings,
-          apply: false,
           rootDir: tmpDir,
         },
       });
@@ -224,7 +265,13 @@ export function e() { return 5; }
       fs.writeFileSync(file, 'ls:\n  src:\n    .dir: custom\nignore: [local]\n');
       let first = '';
       for (const apply of [false, true, true]) {
-        const response = await client.callTool({ name: 'hygiene_lock_rules', arguments: { apply } });
+        const args = { rootDir: tmpDir };
+        const preview = await client.callTool({ name: 'hygiene_lock_rules', arguments: args });
+        const { digest, patches: proposed } = JSON.parse((preview.content as { text: string }[])[0]!.text);
+        const approval = apply ? { digest, scope: proposed.map((p: { targetFile: string }) => p.targetFile) } : undefined;
+        const response = await client.callTool({
+          name: 'hygiene_lock_rules', arguments: { ...args, approval },
+        });
         const payload = JSON.parse((response.content as { text: string }[])[0]!.text);
         const patches = payload.patches.filter((p: { tool: string }) => p.tool === 'ls-lint');
         expect(patches).toHaveLength(1);
