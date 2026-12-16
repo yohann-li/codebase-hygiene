@@ -90,7 +90,7 @@ export function parseGolangciLintJson(
 
     if (linter === 'depguard') {
       structure.push({
-        id: createFindingId(['structure', 'golangci', linter, relPath, startLine]),
+        id: createFindingId(['structure', 'golangci', linter, relPath, startLine, issue.Pos?.Column, msg]),
         language: 'go',
         pack: 'structure',
         scope: 'file',
@@ -110,7 +110,7 @@ export function parseGolangciLintJson(
 
     if (linter === 'errcheck') {
       controlFlow.push({
-        id: createFindingId(['control-flow', 'golangci', linter, relPath, startLine]),
+        id: createFindingId(['control-flow', 'golangci', linter, relPath, startLine, issue.Pos?.Column, msg]),
         language: 'go',
         pack: 'control-flow',
         scope: 'ast-node',
@@ -133,7 +133,7 @@ export function parseGolangciLintJson(
       const isRedundant = /\b(?:SA4000|SA4006|SA4017|S1002|S1008)\b/.test(msg);
       if (!isSilentEmpty && !isRedundant) continue;
       controlFlow.push({
-        id: createFindingId(['control-flow', 'golangci', linter, relPath, startLine]),
+        id: createFindingId(['control-flow', 'golangci', linter, relPath, startLine, issue.Pos?.Column, msg]),
         language: 'go',
         pack: 'control-flow',
         scope: 'ast-node',
@@ -153,7 +153,7 @@ export function parseGolangciLintJson(
 
     if (linter === 'gocyclo' || linter === 'nestif') {
       controlFlow.push({
-        id: createFindingId(['control-flow', 'golangci', linter, relPath, startLine]),
+        id: createFindingId(['control-flow', 'golangci', linter, relPath, startLine, issue.Pos?.Column, msg]),
         language: 'go',
         pack: 'control-flow',
         scope: 'ast-node',
@@ -173,7 +173,7 @@ export function parseGolangciLintJson(
 
     if (linter === 'unused') {
       controlFlow.push({
-        id: createFindingId(['control-flow', 'golangci', linter, relPath, startLine]),
+        id: createFindingId(['control-flow', 'golangci', linter, relPath, startLine, issue.Pos?.Column, msg]),
         language: 'go',
         pack: 'control-flow',
         scope: 'ast-node',
@@ -207,7 +207,7 @@ export async function runGolangciLintCheck(
     return {
       controlFlow: [],
       structure: [],
-      warnings: ['No go.mod found in target repo; golangci-lint check skipped.'],
+      warnings: ['[unconfigured] No go.mod found in target repo; golangci-lint check skipped.'],
     };
   }
 
@@ -293,7 +293,7 @@ export async function runDeadcodeCheck(
   if (!fs.existsSync(path.join(resolvedRoot, 'go.mod'))) {
     return {
       findings: [],
-      warnings: ['No go.mod found; Go deadcode check skipped.'],
+      warnings: ['[unconfigured] No go.mod found; Go deadcode check skipped.'],
     };
   }
 
@@ -373,8 +373,9 @@ export async function runGoVetCheck(
     };
   }
   const combined = `${res.stdout}\n${res.stderr}`.trim();
+  const findings = parseGoVetOutput(resolvedRoot, combined);
   return {
-    findings: parseGoVetOutput(resolvedRoot, combined),
-    warnings: [],
+    findings,
+    warnings: !res.ok && !findings.length ? ['go vet failed without usable diagnostics.'] : [],
   };
 }

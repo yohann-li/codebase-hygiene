@@ -16,11 +16,5 @@ export default defineConfig({
   guardrails: {
     ruleOfThree: true,
     forbidLineCountOnlySplit: true,
-    maxFilesPerPr: 15,
-    strictScopeOnly: true,
-  },
-  verification: {
-    typecheckCmd: 'pnpm typecheck',
-    testCmd: 'pnpm test',
   },
 });

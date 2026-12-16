@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
-  ApplyResult,
   CallerSlice,
   Finding,
   LanguageAdapter,
@@ -16,7 +15,6 @@ import {
 import { generateGoLockRulesPatch } from './lock-rules.js';
 import {
   analyzeGoStructureSignals,
-  applyGoDeterministicFix,
   getGoSymbolCallers,
   type LspClientFactory,
 } from './lsp-bridge.js';
@@ -131,17 +129,6 @@ export class GoAdapter implements LanguageAdapter {
       filePath,
       symbol,
       this.entryBoundaries,
-      this.createLspClient,
-    );
-  }
-
-  async applyDeterministicFix(
-    findings: Finding[],
-    rootDir?: string,
-  ): Promise<ApplyResult> {
-    return applyGoDeterministicFix(
-      rootDir ?? this.defaultRootDir,
-      findings,
       this.createLspClient,
     );
   }

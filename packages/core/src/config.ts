@@ -38,25 +38,13 @@ export const HygieneConfigSchema = z.object({
     .object({
       ruleOfThree: z.boolean().default(true),
       forbidLineCountOnlySplit: z.boolean().default(true),
-      maxFilesPerPr: z.number().int().positive().default(15),
-      strictScopeOnly: z.boolean().default(true),
     })
+    .strict()
     .default({
       ruleOfThree: true,
       forbidLineCountOnlySplit: true,
-      maxFilesPerPr: 15,
-      strictScopeOnly: true,
     }),
-  verification: z
-    .object({
-      typecheckCmd: z.string().default('pnpm typecheck'),
-      testCmd: z.string().default('pnpm test'),
-    })
-    .default({
-      typecheckCmd: 'pnpm typecheck',
-      testCmd: 'pnpm test',
-    }),
-});
+}).strict();
 
 export type HygieneConfig = z.infer<typeof HygieneConfigSchema>;
 
@@ -65,7 +53,6 @@ export type HygieneConfigInput = {
   architecture?: Partial<HygieneConfig['architecture']>;
   baseline?: Partial<HygieneConfig['baseline']>;
   guardrails?: Partial<HygieneConfig['guardrails']>;
-  verification?: Partial<HygieneConfig['verification']>;
 };
 
 export const DEFAULT_HYGIENE_CONFIG: HygieneConfig = HygieneConfigSchema.parse({});

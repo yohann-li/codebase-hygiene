@@ -2,18 +2,18 @@
 
 ## Audit Tiers
 
-- **Tier A (High Confidence, Safe)**: Proven dead by type system or `baseline`, silent empty `catch`, or semantics-preserving guard-clause flattening.
+- **Tier A (High Confidence)**: Proven dead by type system or `baseline`, silent empty `catch`, or semantics-preserving guard-clause flattening.
 - **Tier B (Verify or Observe)**: Legacy compatibility branches, external field fallbacks, or cross-file polymorphism awaiting human confirmation or runtime evidence.
 - **Tier C (Keep)**: Valid core business rules or required entry-boundary validation (only `FLATTEN_ONLY` allowed if deeply nested).
 
 ## Decision tree
 
-Use the directions in priority order. Cite the evidence for the chosen action.
+Cite the evidence and uncertainty for the chosen action.
 
 - For defensive checks, trace callers and check `architecture.entryBoundaries`. If callers or types guarantee a valid value, consider `DELETE`. For untrusted HTTP, database, webhook or environment data, prefer `HOIST_TO_BOUNDARY`.
 - For legacy compatibility, missing runtime hits (`runtimeHits30d` null or absent) are not proof of dead code. Use `OBSERVE_FIRST` or `QUARANTINE_ACL` until evidence supports removal.
 - For swallowed errors, propagate failures unless a documented recovery policy warrants `EXPLICIT_DEGRADE`. Never add silent defaults such as `?? 0`, `|| []`, `opts = {}` or empty catches.
-- For repeated decisions, prefer data modeling before abstraction. Require scanner evidence of the same axis in at least three independent files for `CONSOLIDATE_POLY`.
+- For repeated decisions, prefer data modeling before abstraction. Require evidence of the same axis in at least three independent files for `CONSOLIDATE_POLY`.
 - For valid domain rules, preserve semantics. Only flatten where the nesting warrants it.
 - After deletion, clean up orphaned helpers, imports and obsolete tests within the approved scope. Report any required out-of-scope cleanup.
 
@@ -53,5 +53,5 @@ Use the directions in priority order. Cite the evidence for the chosen action.
 | `CONSOLIDATE_POLY` | Same discriminant axis duplicated across `>= 3` independent files; unify at a single factory/router with strategy interface. |
 | `QUARANTINE_ACL` | Required live dirty compatibility; isolate into `legacyAclDir` with `@legacy-until` date, ticket ID, and hit counter. |
 | `EXPLICIT_DEGRADE` | Product-defined resilience fallback (e.g., recommendation timeout -> popular list); wrap explicitly and attach monitoring alert. |
-| `OBSERVE_FIRST` | High-risk legacy fallback lacking runtime coverage/APM proof; instrument telemetry first, then transition to `DELETE` after 0 hits over `sunsetGraceDays`. |
+| `OBSERVE_FIRST` | High-risk legacy fallback lacking runtime coverage/APM proof; consider telemetry and confirm coverage and contract expiry before removal. |
 | `FLATTEN_ONLY` | Valid complex business rule; flatten via guard clauses, merge identical outcomes, or extract intent-revealing predicates. |

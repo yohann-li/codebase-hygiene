@@ -2,6 +2,6 @@
   "name": "hygiene",
   "author": { "name": "Codebase Hygiene" },
   "version": "0.1.0",
-  "description": "Audit control flow and structure in TypeScript, Python and Go. Review evidence before applying and verifying local changes.",
+  "description": "Read-only control flow and structure tools, patch previews and engineering guidance for TypeScript, Python and Go.",
   "license": "MIT"
 }

@@ -38,7 +38,6 @@ const IGNORED_DIRS = new Set([
   'node_modules',
   'dist',
   '.git',
-  '.hygiene-worktrees',
   'coverage',
   '.turbo',
   '.next',
@@ -277,6 +276,8 @@ function runAstGrepCliRules(
       const parsed = JSON.parse(trimmed) as unknown;
       if (Array.isArray(parsed)) {
         matches = parsed as AstGrepCliMatch[];
+      } else {
+        warnings.push('Invalid ast-grep result.');
       }
     } catch (error) {
       warnings.push(`ast-grep CLI JSON parse failed: ${String(error)}`);
@@ -321,6 +322,8 @@ function runAstGrepCliRules(
         relPath,
         startLine,
         endLine,
+        match.range?.start?.column,
+        match.range?.end?.column,
       ]);
 
       findings.push({
@@ -442,7 +445,7 @@ export function runAstGrepRules(options: RunAstGrepOptions): {
     (r) => !r.metadata?.pack || r.metadata.pack === options.pack,
   );
   if (rules.length === 0) {
-    return { findings: [], warnings };
+    return { findings: [], warnings: ['Missing AST rules for ' + options.languageName] };
   }
 
   if (!isBuiltinNapiLanguage(options.languageName, options.extensions)) {
@@ -488,6 +491,8 @@ export function runAstGrepRules(options: RunAstGrepOptions): {
             relPath,
             startLine,
             endLine,
+            range.start.column,
+            range.end.column,
           ]);
 
           findings.push({

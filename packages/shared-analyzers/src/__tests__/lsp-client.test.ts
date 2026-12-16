@@ -2,9 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  applyWorkspaceEdit,
   computeDisconnectedSymbolComponents,
   StdioLspClient,
   type LspDocumentSymbol,
@@ -140,7 +139,7 @@ process.stdin.on('data', (chunk) => {
 }
 
 describe('@hygiene/shared-analyzers StdioLspClient', () => {
-  it('supports JSON-RPC lifecycle, references, symbols, callHierarchy, willRenameFiles, rename, and applyWorkspaceEdit', async () => {
+  it('supports JSON-RPC lifecycle, references, symbols, callHierarchy, willRenameFiles, and rename previews', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-lsp-test-'));
     try {
       const scriptPath = createMockLspServerScript(tmpDir);
@@ -172,15 +171,9 @@ describe('@hygiene/shared-analyzers StdioLspClient', () => {
           newUri: pathToFileURL(path.join(tmpDir, 'new_mod.py')).href,
         },
       ]);
-      const touchedByMove = applyWorkspaceEdit(renameFileEdit, tmpDir);
-      expect(touchedByMove).toEqual(['caller.py']);
-      expect(fs.readFileSync(caller, 'utf8')).toBe('from new_mod import helper\n');
-
+      expect(JSON.stringify(renameFileEdit)).toContain('new_mod');
       const symRenameEdit = await client.rename(oldMod, 0, 4, 'target');
-      const touchedByRename = applyWorkspaceEdit(symRenameEdit, tmpDir);
-      expect(touchedByRename).toEqual(['old_mod.py']);
-      expect(fs.readFileSync(oldMod, 'utf8')).toBe('def target():\n  return 1\n');
-
+      expect(JSON.stringify(symRenameEdit)).toContain('target');
       client.closeDocument(oldMod);
       await client.shutdown();
     } finally {
@@ -219,38 +212,4 @@ describe('@hygiene/shared-analyzers StdioLspClient', () => {
     ]);
   });
 
-  it('preflights rename options and rolls back preceding edits on write failure', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-'));
-    const [a, b, c] = ['a', 'b', 'c'].map((name) => path.join(root, name)) as [string, string, string];
-    try {
-      for (const file of [a, b, c]) fs.writeFileSync(file, file);
-      const rename = { kind: 'rename' as const, oldUri: a, newUri: b };
-      const start = { line: 0, character: 0 };
-      const changes = { [c]: [{ range: { start, end: start }, newText: 'edit' }] };
-      expect(() => applyWorkspaceEdit({ changes, documentChanges: [rename] }, root)).toThrow();
-      expect(fs.readFileSync(c, 'utf8')).toBe(c);
-      expect(applyWorkspaceEdit({ documentChanges: [
-        { ...rename, options: { ignoreIfExists: true } },
-      ] }, root)).toEqual([]);
-      const overwrite = { ...rename, options: { overwrite: true, ignoreIfExists: true } };
-      vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw new Error('busy'); });
-      expect(() => applyWorkspaceEdit({ changes, documentChanges: [overwrite] }, root)).toThrow('busy');
-      expect(fs.readFileSync(c, 'utf8')).toBe(c);
-      expect(fs.readFileSync(b, 'utf8')).toBe(b);
-      const destination = path.join(root, 'subdir', 'd');
-      vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => { throw new Error('full'); });
-      expect(() => applyWorkspaceEdit({ documentChanges: [
-        overwrite,
-        { kind: 'rename', oldUri: b, newUri: destination },
-        { textDocument: { uri: c }, edits: changes[c]! },
-      ] }, root)).toThrow('full');
-      for (const file of [a, b, c]) expect(fs.readFileSync(file, 'utf8')).toBe(file);
-      expect(fs.existsSync(path.dirname(destination))).toBe(false);
-      applyWorkspaceEdit({ documentChanges: [overwrite] }, root);
-      expect(fs.readFileSync(b, 'utf8')).toBe(a);
-    } finally {
-      vi.restoreAllMocks();
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
 });

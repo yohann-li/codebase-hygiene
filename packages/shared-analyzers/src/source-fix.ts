@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { SourceFixSchema, type ApplyResult, type Finding, type SourceFix } from '@hygiene/core';
+import { SourceFixSchema, type Finding, type SourceFix } from '@hygiene/core';
 
 type Edit = SourceFix['edits'][number];
 
@@ -43,53 +41,20 @@ function render(source: string, edits: Edit[]): string {
   return result;
 }
 
-export function applySourceFixes(root: string, findings: Finding[]): ApplyResult {
-  const appliedIds: string[] = [];
-  const modifiedFiles: string[] = [];
-  const notes: string[] = [];
-  const groups = new Map<string, Finding[]>();
+
+export function previewSourceFixes(original: string, findings: Finding[]): string {
+  const source = canonical(original);
+  const hash = digest(source);
+  const approved = new Set(findings.map((f) => f.id));
+  const edits = new Map<string, Edit[]>();
   for (const finding of findings) {
-    const file = finding.targets[0]?.filePath;
-    if (!file || !finding.autofixable) continue;
-    const list = groups.get(file) ?? [];
-    list.push(finding);
-    groups.set(file, list);
+    const fix = SourceFixSchema.parse(finding.fix);
+    if (!finding.autofixable || fix.sourceHash !== hash) throw new Error('Stale source fix.');
+    if (fix.sharedWith?.some((id) => !approved.has(id))) throw new Error('Partial shared edit.');
+    if (render(source, fix.edits) === source) throw new Error('Ineffective edit.');
+    edits.set(JSON.stringify(fix.edits), fix.edits);
   }
-  for (const [file, group] of groups) {
-    try {
-      const abs = path.resolve(root, file);
-      const rel = path.relative(fs.realpathSync(root), fs.realpathSync(abs));
-      if (path.isAbsolute(rel) || rel.split(path.sep)[0] === '..') {
-        throw new Error('Fix outside repository.');
-      }
-      const original = fs.readFileSync(abs, 'utf8');
-      const source = canonical(original);
-      const sourceHash = digest(source);
-      const pending: string[] = [];
-      const edits = new Map<string, Edit[]>();
-      const approved = new Set(group.map((f) => f.id));
-      for (const finding of group) {
-        const fix = SourceFixSchema.safeParse(finding.fix);
-        if (
-          !fix.success || fix.data.sourceHash !== sourceHash ||
-          fix.data.sharedWith?.some((id) => !approved.has(id)) ||
-          render(source, fix.data.edits) === source
-        ) {
-          notes.push(`Skipped ${finding.id}: missing, stale, partially approved or ineffective edit.`);
-          continue;
-        }
-        edits.set(JSON.stringify(fix.data.edits), fix.data.edits);
-        pending.push(finding.id);
-      }
-      const updated = render(source, [...edits.values()].flat());
-      if (updated === source) continue;
-      fs.writeFileSync(abs, original === source ? updated : updated.replace(/\r?\n/g, '\r\n'));
-      appliedIds.push(...pending);
-      modifiedFiles.push(file);
-    } catch (error) {
-      notes.push(`Skipped fixes in ${file}: ${String(error)}`);
-    }
-  }
-  const skippedIds = findings.map((f) => f.id).filter((id) => !appliedIds.includes(id));
-  return { appliedIds, skippedIds, modifiedFiles, notes };
+  const updated = render(source, [...edits.values()].flat());
+  if (updated === source) throw new Error('No effective changes.');
+  return original === source ? updated : updated.replace(/\r?\n/g, '\r\n');
 }

@@ -189,6 +189,7 @@ export async function runRuffCheck(
     [
       'check',
       '--no-fix',
+      '--no-cache',
       '--output-format',
       'json',
       '--select',
@@ -348,7 +349,7 @@ export async function runPyrightCheck(
   if (!mypyRes.missing) {
     return {
       findings: parseMypyOutput(resolvedRoot, mypyRes.stdout),
-      warnings: [],
+      warnings: !mypyRes.ok && !mypyRes.stdout.trim() ? ['mypy failed without diagnostics.'] : [],
     };
   }
 
@@ -417,7 +418,7 @@ export async function runVultureCheck(
   }
   return {
     findings: parseVultureOutput(resolvedRoot, res.stdout),
-    warnings: [],
+    warnings: !res.ok && !res.stdout.trim() ? ['vulture failed without diagnostics.'] : [],
   };
 }
 
@@ -489,7 +490,7 @@ export async function runTachCheck(
   if (!fs.existsSync(path.join(resolvedRoot, 'tach.toml'))) {
     return {
       findings: [],
-      warnings: ['No tach.toml found in target repo; Python boundary check skipped.'],
+      warnings: ['[unconfigured] No tach.toml found in target repo; Python boundary check skipped.'],
     };
   }
 
@@ -502,8 +503,9 @@ export async function runTachCheck(
   }
 
   const combined = `${res.stdout}\n${res.stderr}`.trim();
+  const findings = res.ok ? [] : parseTachOutput(resolvedRoot, combined);
   return {
-    findings: res.ok ? [] : parseTachOutput(resolvedRoot, combined),
-    warnings: [],
+    findings,
+    warnings: !res.ok && !findings.length ? ['tach failed without usable diagnostics.'] : [],
   };
 }

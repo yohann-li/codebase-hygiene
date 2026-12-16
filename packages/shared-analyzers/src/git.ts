@@ -147,14 +147,17 @@ export async function analyzeGitCoChange(
 ): Promise<{ pairs: CoChangePair[]; warnings: string[] }> {
   const maxCommits = options.maxCommits ?? 300;
   try {
+    const { stdout: shallow } = await execFileAsync('git', ['rev-parse', '--is-shallow-repository'], {
+      cwd: rootDir, timeout: 5000,
+    });
     const { stdout } = await execFileAsync(
       'git',
-      ['log', `-n`, String(maxCommits), '--name-only', '--format=format:---COMMIT---'],
+      ['-c', 'core.quotePath=false', 'log', '-n', String(maxCommits), '--name-only', '--format=format:---COMMIT---'],
       { cwd: rootDir, timeout: 10000, maxBuffer: 8 * 1024 * 1024 },
     );
     return {
       pairs: parseCoChangeLog(stdout, options),
-      warnings: [],
+      warnings: shallow.trim() === 'true' ? ['Shallow Git history limits co-change evidence.'] : [],
     };
   } catch (error) {
     return {

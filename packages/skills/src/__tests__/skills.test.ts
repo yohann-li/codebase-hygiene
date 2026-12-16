@@ -21,13 +21,9 @@ describe('@hygiene/skills', () => {
     const links = [...md.matchAll(/\(references\/([^)]+)\)/g)].map((match) => match[1]);
     expect(links.sort()).toEqual(references);
     expect(md).toContain('explicit approval');
-    expect(md).toContain('hygiene_verify');
-    expect(md).toContain('rootDir');
-    expect(md).toContain('review');
-    expect(md).toContain('baselineMetrics');
-    expect(md).not.toContain('npx');
-    expect(md).toContain('whether to collaborate');
-    expect(md).not.toContain('## Audit Tiers');
+    expect(md).toContain('Counterexample');
+    expect(md).toContain('Optional evidence');
+    expect(md).not.toMatch(/hygiene_verify|baselineMetrics|approval batch|merge order|required tools|must run/i);
     const criteria = loadSkillReferences(name);
     expect(criteria).toContain('## Audit Tiers');
     expect(criteria).toContain('## Decision tree');

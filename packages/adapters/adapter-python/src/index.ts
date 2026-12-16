@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
-  ApplyResult,
   CallerSlice,
   Finding,
   LanguageAdapter,
@@ -17,7 +16,6 @@ import {
 import { generatePythonLockRulesPatch } from './lock-rules.js';
 import {
   analyzePythonStructureSignals,
-  applyPythonDeterministicFix,
   getPythonSymbolCallers,
   type LspClientFactory,
 } from './lsp-bridge.js';
@@ -131,17 +129,6 @@ export class PythonAdapter implements LanguageAdapter {
       filePath,
       symbol,
       this.entryBoundaries,
-      this.createLspClient,
-    );
-  }
-
-  async applyDeterministicFix(
-    findings: Finding[],
-    rootDir?: string,
-  ): Promise<ApplyResult> {
-    return applyPythonDeterministicFix(
-      rootDir ?? this.defaultRootDir,
-      findings,
       this.createLspClient,
     );
   }

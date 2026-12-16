@@ -1,4 +1,3 @@
-import { applySourceFixes } from '@hygiene/shared-analyzers';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -10,7 +9,6 @@ import {
 import {
   createFindingId,
   normalizeToPosixPath,
-  type ApplyResult,
   type CallerSlice,
   type Finding,
   type HygieneConfig,
@@ -18,7 +16,7 @@ import {
 } from '@hygiene/core';
 import { collectTargetFiles } from '@hygiene/shared-analyzers';
 
-const TS_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts'];
+const TS_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 
 function createTsProject(rootDir: string, targetFiles: string[]): Project {
   const tsconfigPath = path.join(rootDir, 'tsconfig.json');
@@ -174,15 +172,14 @@ function partitionConnectedComponents(
     adj.set(name, new Set());
   }
 
+  const declarations = new Set(items.map((item) => item.node));
   for (const item of items) {
-    const identifiers = item.node
-      .getDescendantsOfKind(SyntaxKind.Identifier)
-      .map((id) => id.getText());
-    for (const id of identifiers) {
-      if (id !== item.name && adj.has(id)) {
-        adj.get(item.name)!.add(id);
-        adj.get(id)!.add(item.name);
-      }
+    for (const identifier of item.node.getDescendantsOfKind(SyntaxKind.Identifier)) {
+      const id = identifier.getText();
+      if (id === item.name || !adj.has(id)) continue;
+      if (!identifier.getSymbol()?.getDeclarations().some((node) => declarations.has(node))) continue;
+      adj.get(item.name)!.add(id);
+      adj.get(id)!.add(item.name);
     }
   }
 
@@ -207,6 +204,11 @@ function partitionConnectedComponents(
   }
 
   return groups;
+}
+
+export function tsCohesion(root: string, file: string) {
+  const project = createTsProject(root, [file]);
+  return partitionConnectedComponents(getTopLevelSymbolNames(project.getSourceFileOrThrow(file)));
 }
 
 export async function analyzeTsStructureSignals(
@@ -341,120 +343,4 @@ export async function analyzeTsStructureSignals(
   }
 
   return { findings, warnings };
-}
-
-export async function applyTsDeterministicFix(
-  rootDir: string,
-  findings: Finding[],
-): Promise<ApplyResult> {
-  const resolvedRoot = path.resolve(rootDir);
-  const { appliedIds, skippedIds, modifiedFiles: edited, notes } = applySourceFixes(
-    resolvedRoot,
-    findings.filter((f) => f.ruleId === '@typescript-eslint/no-unnecessary-condition'),
-  );
-  const modifiedFiles = new Set(edited);
-
-  const renameCandidates = findings.filter(
-    (f) => f.autofixable && f.proposedAction === 'RENAME_TO_DOMAIN' && f.targets.length >= 2,
-  );
-  const deleteCandidates = findings.filter(
-    (f) => f.autofixable && f.ruleId !== '@typescript-eslint/no-unnecessary-condition' &&
-      f.proposedAction === 'DELETE' && Boolean(f.targets[0]?.symbol),
-  );
-
-  if (renameCandidates.length > 0 || deleteCandidates.length > 0) {
-    const allFiles = collectTargetFiles(resolvedRoot, [], TS_EXTENSIONS);
-    const project = createTsProject(resolvedRoot, allFiles);
-
-    for (const finding of renameCandidates) {
-      const fromTarget = finding.targets[0];
-      const toTarget = finding.targets[1];
-      if (!fromTarget || !toTarget) {
-        skippedIds.push(finding.id);
-        continue;
-      }
-
-      const absFrom = path.resolve(resolvedRoot, fromTarget.filePath);
-      const absTo = path.resolve(resolvedRoot, toTarget.filePath);
-      const sf = project.getSourceFile(absFrom);
-      if (!sf) {
-        skippedIds.push(finding.id);
-        notes.push(`Source file not found for ${finding.id}: ${fromTarget.filePath}`);
-        continue;
-      }
-
-      sf.move(absTo, { overwrite: false });
-      appliedIds.push(finding.id);
-      modifiedFiles.add(fromTarget.filePath);
-      modifiedFiles.add(toTarget.filePath);
-    }
-
-    for (const finding of deleteCandidates) {
-      const target = finding.targets[0];
-      if (!target?.symbol) {
-        skippedIds.push(finding.id);
-        continue;
-      }
-
-      const absFile = path.resolve(resolvedRoot, target.filePath);
-      const sf = project.getSourceFile(absFile);
-      if (!sf) {
-        skippedIds.push(finding.id);
-        notes.push(`Source file not found for ${finding.id}: ${target.filePath}`);
-        continue;
-      }
-
-      const decl = findNamedDeclarationNode(sf, target.symbol);
-      if (!decl) {
-        skippedIds.push(finding.id);
-        notes.push(`Symbol "${target.symbol}" not found in ${target.filePath} for ${finding.id}`);
-        continue;
-      }
-
-      if (
-        Node.isFunctionDeclaration(decl) ||
-        Node.isClassDeclaration(decl) ||
-        Node.isInterfaceDeclaration(decl) ||
-        Node.isTypeAliasDeclaration(decl) ||
-        Node.isEnumDeclaration(decl)
-      ) {
-        decl.remove();
-      } else if (Node.isVariableDeclaration(decl)) {
-        const stmt = decl.getVariableStatement();
-        if (stmt && stmt.getDeclarations().length === 1) {
-          stmt.remove();
-        } else {
-          decl.remove();
-        }
-      } else {
-        skippedIds.push(finding.id);
-        notes.push(`Unsupported declaration kind for deterministic DELETE on ${target.symbol}`);
-        continue;
-      }
-
-      sf.fixUnusedIdentifiers();
-      appliedIds.push(finding.id);
-      modifiedFiles.add(target.filePath);
-    }
-
-    if (appliedIds.length > 0) {
-      await project.save();
-    }
-  }
-
-  for (const finding of findings) {
-    if (!appliedIds.includes(finding.id) && !skippedIds.includes(finding.id)) {
-      skippedIds.push(finding.id);
-      notes.push(
-        `Skipped ${finding.id} (${finding.proposedAction ?? 'UNASSIGNED'}): requires agent/manual semantic transformation or external fixer.`,
-      );
-    }
-  }
-
-  return {
-    appliedIds,
-    skippedIds,
-    modifiedFiles: Array.from(modifiedFiles),
-    notes,
-  };
 }

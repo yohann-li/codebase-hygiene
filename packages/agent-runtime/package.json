@@ -18,9 +18,7 @@
   },
   "dependencies": {
     "@hygiene/core": "workspace:*",
-    "@hygiene/pack-control-flow": "workspace:*",
-    "@hygiene/pack-structure": "workspace:*",
     "@hygiene/skills": "workspace:*",
-    "@hygiene/verifier": "workspace:*"
+    "zod": "^4.0.0"
   }
 }

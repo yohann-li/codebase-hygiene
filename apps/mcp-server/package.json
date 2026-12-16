@@ -20,13 +20,7 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@hygiene/adapter-go": "workspace:*",
-    "@hygiene/adapter-python": "workspace:*",
-    "@hygiene/adapter-ts": "workspace:*",
-    "@hygiene/core": "workspace:*",
-    "@hygiene/pack-control-flow": "workspace:*",
-    "@hygiene/pack-structure": "workspace:*",
-    "@hygiene/verifier": "workspace:*",
+    "@hygiene/tools": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.0.0"
   }

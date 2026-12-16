@@ -7,7 +7,7 @@ Hygiene scans TypeScript, Python, and Go repositories for control-flow and struc
 
 ## Use your desktop coding agent
 
-Install the [desktop package for your client](docs/desktop-install.md) and open a trusted local project. Ask “Use Hygiene to check src for swallowed errors. Show evidence and skipped checks before editing.” Your existing agent handles planning, review and edits. Each plugin includes two skills, a local MCP server, CLI, rules and native scanner. Users need Node.js 22+ and Git for full verification. No build, acpx or separate model credentials are needed with the packaged distribution.
+Install the [desktop package for your client](docs/desktop-install.md) and open a trusted local project. Ask “Use Hygiene to check src for swallowed errors. Show evidence and skipped checks before editing.” Your existing agent handles planning, review and edits. Each plugin includes two skills, a local MCP server, CLI, rules and native scanner. Users need Node.js 22+ and Git for history analysis. No build, acpx or separate model credentials are needed with the packaged distribution.
 
 | Client | Archive prefix | Installation |
 | --- | --- | --- |
@@ -31,96 +31,57 @@ node apps/cli/dist/index.js scan --pack control-flow --cwd . --paths packages/co
 
 The Markdown report lists findings with file locations, suggested actions, and supporting evidence. Check the warnings for skipped tools. Omit `--paths` to scan the whole repository or add `--format json` for machine-readable output.
 
-## Scanning another repository
+## Independent desktop tools
 
-Run the commands below from this checkout. Replace `/path/to/repo` with a repository you trust. Hygiene can load executable configuration and run project tools, including the verification commands defined in the target repository.
+Use a trusted checkout. Scans load project configuration and may run local analyzers. Set `languages` in `hygiene.config.json` to `["typescript", "python", "go"]` for a mixed project. The default is TypeScript. See [analysis configuration](examples/hygiene.config.ts), [Python tools](packages/adapters/adapter-python/README.md) and [Go tools](packages/adapters/adapter-go/README.md).
 
-```bash
-node apps/cli/dist/index.js init --dir /path/to/repo
-node apps/cli/dist/index.js scan --pack control-flow --cwd /path/to/repo
-node apps/cli/dist/index.js scan --pack structure --format json --cwd /path/to/repo
-node apps/cli/dist/index.js verify --cwd /path/to/repo
+The host decides which evidence to gather and how to edit and check its work. Each command below can be called separately. Replace `ID` with a finding from the saved report.
+
+```sh
+node apps/cli/dist/index.js callers packages/core/src/arbitrator.ts arbitrateFindings
+node apps/cli/dist/index.js cohesion packages/core/src/arbitrator.ts
+node apps/cli/dist/index.js co-change --paths packages/core
+node apps/cli/dist/index.js scan --pack structure --paths packages/core/src
+node apps/cli/dist/index.js scan --format json > dist/report.json
+node apps/cli/dist/index.js suggest dist/report.json --ids ID
+node apps/cli/dist/index.js rule-patches dist/report.json --ids ID
+node apps/cli/dist/index.js compare dist/base.json dist/head.json
 ```
 
-`init` writes a starter `hygiene.config.ts`. Adjust its languages, entry boundaries, and verification commands before scanning. See the [example configuration](examples/hygiene.config.ts). For a minimal configuration, create `hygiene.config.json` instead of running `init`.
+For another checkout, add `--cwd /path/to/repo`. Input paths are relative to that root. For control-flow scans, `--runtime-stats hits.json` adds optional hit or coverage evidence. A missing value stays unknown. Read warnings before interpreting an empty report.
 
-```json
-{
-  "languages": ["typescript", "python", "go"]
-}
+### MCP over stdio
+
+Launch `node apps/mcp-server/dist/index.js`. Use the client's workspace roots or set `HYGIENE_ROOT` to the trusted project. Pass an absolute `rootDir` for every project operation. Comparison only needs the two reports.
+
+| Tool | Additional arguments |
+| --- | --- |
+| `hygiene_scan_control_flow` | Optional `paths` and `runtimeStatsPath` |
+| `hygiene_scan_structure`, `hygiene_co_change` | Optional `paths` |
+| `hygiene_callers` | `file` and `symbol` |
+| `hygiene_cohesion` | `file` |
+| `hygiene_suggest`, `hygiene_rule_patches` | `report` and `findingIds` |
+| `hygiene_compare` | `base` and `head` reports |
+
+Use the [control-flow](packages/skills/hygiene-control-flow/SKILL.md) and [structure](packages/skills/hygiene-structure/SKILL.md) skills with or without the tools. Edit shared criteria in `packages/skills`, then run `pnpm sync:plugins` and include both copies.
+
+## CI automation
+
+`hygiene-ci` runs from `apps/ci/dist/index.js`. The [CI example](examples/ci.md) covers separate checkouts, approval inputs, artifacts and failure handling. Supply trusted [policy JSON](examples/hygiene-ci.json) explicitly. These examples assume a saved base report and a separately approved finding and file for the repair job.
+
+```sh
+node apps/ci/dist/index.js audit --paths packages/core/src > dist/head.json
+node apps/ci/dist/index.js quality-gate --base dist/base.json --head dist/head.json
+node apps/ci/dist/index.js auto-refactor --policy examples/hygiene-ci.json --report dist/head.json --ids ID --scope packages/core/src/arbitrator.ts
 ```
 
-TypeScript is the default. The TypeScript adapter can also use ESLint, Knip, and dependency-cruiser installed in the target project. See the [Python adapter](packages/adapters/adapter-python/README.md) and [Go adapter](packages/adapters/adapter-go/README.md) for optional tools.
+Audit and gate run without a model by default. Optional `audit --review` and authorized model proposals use acpx with the same skill references. Review suggestions never grant write permission. Automatic repair requires exact IDs and files, reruns analysis at HEAD in a disposable Git worktree, checks the changes and returns `diffPatch` only on success. A manual finding requires `autoRefactor.allowModel` and a configured runner. Exit codes are 0 for completion or acceptance, 1 for rejection and 2 for invalid input or execution errors.
 
-## How agents use the engineering rules
+## Breaking changes
 
-Both entry points use the [control-flow criteria](packages/skills/hygiene-control-flow/references/directions-and-actions.md) and [structure criteria](packages/skills/hygiene-structure/references/directions-and-actions.md) for their respective packs. The coding agent decides how to plan and whether to collaborate using available native capabilities. All work remains subject to the same approval and file limits.
-
-- **Automated pipeline (Mode A)**. `hygiene run` owns scanning, approval, deterministic fixes, worktree verification and patch export. The runtime sends the selected pack's criteria, configuration and findings to `acpx exec`. Audit uses only supplied evidence and returns candidates for review. Refactoring adds available examples for languages in the approved manual work. Each call is independent. Native collaboration depends on the backend and its permissions.
-- **Standalone skills (Mode B)**. Start with the [control-flow skill](packages/skills/hygiene-control-flow/SKILL.md) or [structure skill](packages/skills/hygiene-structure/SKILL.md). The agent loads the linked criteria, calls MCP or CLI tools, obtains approval and verifies the result.
-
-Edit shared rules in `packages/skills/<skill>/references/`. Keep standalone tool instructions in `SKILL.md`. Run `pnpm sync:plugins` after changes and include both plugin copies.
-
-## Running Gemini through Antigravity CLI
-
-The `--agent gemini` option has been removed. Use `--agent antigravity` and select a Gemini model with `--model`.
-
-Install acpx in the target project and sign in to Antigravity CLI. Check that `agy help acp` is available. To use the CLI's ACP server, merge this entry into your acpx configuration at `~/.acpx/config.json` or the target project's `.acpxrc.json`. A project configuration must be present in the Git checkout used for refactoring.
-
-```json
-{
-  "agents": {
-    "antigravity": { "argv": ["agy", "acp"] }
-  }
-}
-```
-
-Run the audit first. Use a model ID advertised by the ACP server. For example, the server can expose `gemini-4-neon` with reasoning effort configured separately.
-
-```bash
-node apps/cli/dist/index.js run --agent antigravity --model gemini-4-neon --cwd /path/to/repo
-```
-
-Review `candidateIds` and the findings. To execute selected changes in a temporary Git worktree, repeat the command with `--approve-ids ID1,ID2`, replacing the example IDs. The result contains a patch only after verification passes.
-
-## MCP server
-
-For direct MCP setup launch `node` with the absolute path to `apps/mcp-server/dist/index.js`. The server uses stdio. Every call requires an absolute `rootDir`. Only open trusted projects. The server checks client-advertised MCP roots when available. Set `HYGIENE_ROOT` on the server process to restrict it to one directory tree. Without either restriction the calling host chooses the trusted root. Supply project-relative paths within it.
-
-**Breaking MCP changes**
-
-1. `hygiene_scan_control_flow` and `hygiene_scan_structure` return the findings, languages, `review` and `baselineMetrics`. Passing a project-relative `runtimeStatsPath` enables control-flow statistics directly. The separate toggle was removed.
-2. After approval, send the original `review`, `findingIds` and exact approved file `scope` to `hygiene_apply_deterministic`. A rescan checks the project, configuration, evidence and target file contents even after reconnecting. Renew approval on a stale review. The response contains `appliedIds`, `modifiedFiles`, `skipped` and `notes`. Changes without a bounded source edit require manual review.
-3. Send the same `scope` and original `baselineMetrics` to `hygiene_verify`. Git, typecheck and tests must be available. The host must review pre-existing changes and coordinate edits. These tools operate directly in the chosen workspace.
-4. Preview `hygiene_lock_rules` with verified `acceptedFindings`. After separate approval repeat with `approval` containing the preview `digest` and rule file `scope`. The old `apply` boolean was removed. Verification is explicit. The plugin no longer runs hooks after each edit or stop.
-
-## Architecture
-
-```text
-codebase-hygiene/
-├── packages/
-│   ├── core/                # Unified IR, LanguageAdapter contract, config schema, arbitrator, report renderer
-│   ├── shared-analyzers/    # ast-grep runner, git blame/co-change, ls-lint, generic LSP client, runtime stats
-│   ├── verifier/            # git worktree sandbox, verification runner, CI fitness delta checks
-│   ├── adapters/
-│   │   ├── adapter-ts/      # TypeScript rules and ts-morph analysis
-│   │   ├── adapter-python/  # Python rules, CLI integrations, and basedpyright
-│   │   └── adapter-go/      # Go rules, CLI integrations, and gopls
-│   ├── pack-control-flow/   # 5 directions + 9 mutually exclusive actions + Rule of Three axis clustering
-│   ├── pack-structure/      # 5 directions + 6 mutually exclusive actions + co-change & cohesion checks
-│   ├── skills/              # Shared references and standalone skill entry points
-│   └── agent-runtime/       # Mode A acpx 7-stage automated pipeline wrapper
-├── apps/
-│   ├── cli/                 # hygiene CLI (init, scan, apply-deterministic, verify, lock-rules, run)
-│   ├── desktop/             # Production dependency graph for native desktop packages
-│   └── mcp-server/          # Mode B stdio MCP server exposing 5 coarse-grained task tools
-├── plugins/
-│   ├── agent-plugin/        # Codex manifest and source for the native Antigravity package
-│   ├── marketplace/         # Catalogs copied to the roots of the release archives
-│   └── claude-code-plugin/  # Claude Code plugin manifest and skills
-└── examples/
-    └── hygiene.config.ts    # Target repository architecture declaration template
-```
+- Replace `hygiene run` and `verify` with the separate CI commands. Remove `verification`, `guardrails.maxFilesPerPr` and `guardrails.strictScopeOnly` from project analysis config. Put trusted commands and limits in CI policy. Scope checks always apply to automatic repairs.
+- Replace `init` with the example configuration. Desktop `apply-deterministic` and `lock-rules` are replaced by read-only `suggest` and `rule-patches`. The MCP write and verification tools, review digest and metric baseline are removed. Host edits and checks require the user's authorization.
+- Regenerate saved reports. Independent findings sharing a location survive arbitration and same-line matches can have new IDs. For example, A–B and A–C used to collapse to one Git relationship. Both now appear with both targets.
 
 ## Contributing
 

@@ -1,17 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import {
   createFindingId,
   normalizeToPosixPath,
-  type ApplyResult,
   type CallerSlice,
   type Finding,
   type StructureAction,
 } from '@hygiene/core';
 import {
-  applyLspFileRename,
-  applyWorkspaceEdit,
   collectTargetFiles,
   computeDisconnectedSymbolComponents,
   StdioLspClient,
@@ -139,7 +136,8 @@ export async function getGoSymbolCallers(
   if (!fs.existsSync(absTarget)) return [];
   const source = fs.readFileSync(absTarget, 'utf8');
   const lines = source.split(/\r?\n/);
-  const defPos = findGoSymbolDefPos(lines, symbol) ?? { line: 0, character: 0 };
+  const defPos = findGoSymbolDefPos(lines, symbol);
+  if (!defPos) return [];
 
   const lsp = createLspClient();
   try {
@@ -153,6 +151,9 @@ export async function getGoSymbolCallers(
       const refAbs = loc.uri.startsWith('file://')
         ? path.resolve(fileURLToPath(loc.uri))
         : path.resolve(loc.uri);
+      if (!fs.existsSync(refAbs)) continue;
+      const relative = path.relative(resolvedRoot, fs.realpathSync(refAbs));
+      if (path.isAbsolute(relative) || relative.split(path.sep)[0] === '..') continue;
       const lineNum = loc.range.start.line + 1;
       if (refAbs === absTarget && lineNum === defPos.line + 1) continue;
 
@@ -346,99 +347,4 @@ export async function analyzeGoStructureSignals(
   }
 
   return { findings, warnings };
-}
-
-async function renameGoFile(client: LspClient, root: string, from: string, to: string) {
-  try {
-    return await applyLspFileRename(client, root, 'go', from, to);
-  } catch (error) {
-    // gopls v0.25 reports method-not-found for willRenameFiles. A simple
-    // file rename inside a Go package needs no import edits. Exclude hidden
-    // files and suffixes that might select a build target or a test file.
-    const plain = (file: string) => /^[a-zA-Z0-9]+\.go$/.test(path.basename(file));
-    if (!(error instanceof Error) || !/method not found.*WillRenameFiles/i.test(error.message) ||
-        path.dirname(from) !== path.dirname(to) || !plain(from) || !plain(to)) {
-      throw error;
-    }
-    return applyWorkspaceEdit({ documentChanges: [{
-      kind: 'rename', oldUri: pathToFileURL(from).href, newUri: pathToFileURL(to).href,
-    }] }, root);
-  }
-}
-
-export async function applyGoDeterministicFix(
-  rootDir: string,
-  findings: Finding[],
-  createLspClient: LspClientFactory = DEFAULT_GO_LSP_FACTORY,
-): Promise<ApplyResult> {
-  const resolvedRoot = path.resolve(rootDir);
-  const appliedIds: string[] = [];
-  const skippedIds: string[] = [];
-  const modifiedFiles = new Set<string>();
-  const notes: string[] = [];
-
-  const renameFindings = findings.filter(
-    (f) => f.proposedAction === 'RENAME_TO_DOMAIN' && f.targets.length >= 2,
-  );
-  const unhandledFindings = findings.filter(
-    (f) => !(f.proposedAction === 'RENAME_TO_DOMAIN' && f.targets.length >= 2),
-  );
-
-  for (const f of unhandledFindings) {
-    skippedIds.push(f.id);
-    notes.push(`Skipped ${f.id} (${f.ruleId}): requires semantic or manual refactor.`);
-  }
-
-  if (renameFindings.length > 0) {
-    const lsp = createLspClient();
-    let lspReady = false;
-    try {
-      await lsp.initialize(resolvedRoot);
-      lspReady = true;
-    } catch (err) {
-      notes.push(
-        `gopls LSP unavailable for lossless rename (${err instanceof Error ? err.message : String(err)}); skipped rename findings.`,
-      );
-    }
-
-    try {
-      for (const finding of renameFindings) {
-        if (!lspReady) {
-          skippedIds.push(finding.id);
-          continue;
-        }
-        const fromRel = finding.targets[0]!.filePath;
-        const toRel = finding.targets[1]!.filePath;
-        const fromAbs = path.resolve(resolvedRoot, fromRel);
-        const toAbs = path.resolve(resolvedRoot, toRel);
-
-        if (!fs.existsSync(fromAbs)) {
-          skippedIds.push(finding.id);
-          notes.push(`Skipped ${finding.id}: source file ${fromRel} does not exist.`);
-          continue;
-        }
-
-        try {
-          const changed = await renameGoFile(lsp, resolvedRoot, fromAbs, toAbs);
-          for (const file of changed) modifiedFiles.add(file);
-          appliedIds.push(finding.id);
-          notes.push(`Renamed ${fromRel} -> ${toRel} in Go workspace.`);
-        } catch (err) {
-          skippedIds.push(finding.id);
-          notes.push(
-            `Skipped rename ${finding.id}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      }
-    } finally {
-      await lsp.shutdown().catch(() => undefined);
-    }
-  }
-
-  return {
-    appliedIds,
-    skippedIds,
-    modifiedFiles: Array.from(modifiedFiles).sort(),
-    notes,
-  };
 }

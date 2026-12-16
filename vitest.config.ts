@@ -7,6 +7,7 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   resolve: {
     alias: {
+      '@hygiene/tools': path.join(rootDir, 'packages/tools/src/index.ts'),
       '@hygiene/core': path.join(rootDir, 'packages/core/src/index.ts'),
       '@hygiene/shared-analyzers': path.join(rootDir, 'packages/shared-analyzers/src/index.ts'),
       '@hygiene/adapter-ts': path.join(rootDir, 'packages/adapters/adapter-ts/src/index.ts'),

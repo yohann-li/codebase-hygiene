@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {
   arbitrateFindings,
+  inScope,
   createFindingId,
   summarizeFindings,
   type Finding,
@@ -54,7 +55,6 @@ export async function scanStructurePack(
           `architecture-style:${options.config.architecture.style}`,
         ],
         gitContext: {
-          lastModifiedAt: new Date().toISOString(),
           coChangeScore: pair.coChangeScore,
         },
       },
@@ -70,15 +70,13 @@ export async function scanStructurePack(
   for (const adapter of options.adapters) {
     const adapterFindings = await adapter.scanStructure(resolvedRoot, paths);
     rawFindings.push(...adapterFindings);
-    const maybeAdapter = adapter as LanguageAdapter & {
-      consumeWarnings?: () => string[];
-    };
-    if (typeof maybeAdapter.consumeWarnings === 'function') {
-      warnings.push(...maybeAdapter.consumeWarnings());
-    }
+    warnings.push(...(adapter.consumeWarnings?.() ?? []));
   }
 
-  const arbitrated = arbitrateFindings(rawFindings, options.config);
+  const arbitrated = arbitrateFindings(
+    rawFindings.filter((finding) => finding.targets.some((t) => inScope(t.filePath, paths))),
+    options.config,
+  );
 
   return {
     pack: 'structure',

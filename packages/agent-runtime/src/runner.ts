@@ -2,7 +2,7 @@ import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Finding, HygieneConfig, PackType } from '@hygiene/core';
 import { loadSkillReferences } from '@hygiene/skills';
-import { detectGitChangedFiles } from '@hygiene/verifier';
+import { z } from 'zod';
 
 const execAsync = promisify(exec);
 
@@ -23,6 +23,7 @@ export interface AgentAuditResponse {
   rawOutput: string;
   approvedCandidateIds: string[];
   summaryMarkdown: string;
+  errors: string[];
 }
 
 export interface AgentRefactorRequest {
@@ -37,7 +38,7 @@ export interface AgentRefactorRequest {
 
 export interface AgentRefactorResponse {
   rawOutput: string;
-  changedFiles: string[];
+  changes: { file: string; before: string; after: string }[];
 }
 
 export interface AgentRunner {
@@ -146,10 +147,9 @@ async function runAcpxCli(
   if (model !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(model)) {
     throw new Error('Invalid acpx model ID.');
   }
-  const permission = mode === 'audit' ? '--approve-reads' : '--approve-all';
   const seconds = Math.max(1, Math.ceil(timeoutMs / 1000));
   const command = [
-    'npx --no-install acpx', permission, '--non-interactive-permissions deny',
+    'npx --no-install acpx', '--approve-reads', '--non-interactive-permissions deny',
     '--format json', '--timeout', seconds,
     ...(model ? ['--model', model] : []),
     agent, 'exec -f -',
@@ -230,7 +230,8 @@ export class AcpxAgentRunner implements AgentRunner {
       approvedCandidateIds: parsed.errors.length
         ? []
         : parsed.approvedIds.filter((id) => known.has(id)),
-      summaryMarkdown: parsed.summaryText || stdout,
+      summaryMarkdown: parsed.summaryText,
+      errors: parsed.errors,
     };
   }
 
@@ -238,11 +239,10 @@ export class AcpxAgentRunner implements AgentRunner {
     request: AgentRefactorRequest,
   ): Promise<AgentRefactorResponse> {
     const prompt = [
-      'Resolve the approved findings in the assigned worktree. Preserve existing deterministic fixes.',
-      'Hygiene owns verification and rule generation. Do not invoke Hygiene, install tools, commit, or write reports to disk.',
+      'Propose changes for the assigned worktree. Read only approved files. Never write or execute commands.',
+      'Only propose edits to resolve approved findings. Use exact, unique, non-overlapping original substrings.',
       stageContext(request),
-      'Report completed IDs, unresolved issues and checks performed. Flag changes needing wider scope without making them.',
-      `Apply ONLY these approved findings. Never modify files outside approved targets (maxFilesPerPr=${request.config.guardrails.maxFilesPerPr}).`,
+      'Return only JSON {"changes":[{"file":"relative/path","before":"exact original","after":"replacement"}]}. Omit unresolved changes.',
     ].join('\n');
 
     const stdout = await this.invoke(
@@ -254,13 +254,14 @@ export class AcpxAgentRunner implements AgentRunner {
       request.model,
     );
 
-    const errors = parseAcpxNdjson(stdout).errors;
+    const { errors, summaryText } = parseAcpxNdjson(stdout);
     if (errors.length) throw new Error(errors.join('\n'));
-    const changedFiles = await detectGitChangedFiles(request.worktreeCwd);
-
-    return {
-      rawOutput: stdout,
-      changedFiles,
-    };
+    const proposal = z.object({
+      changes: z.array(z.object({
+        file: z.string().min(1), before: z.string().min(1), after: z.string(),
+      })).min(1),
+    });
+    const answer = summaryText || stdout;
+    return { rawOutput: stdout, ...proposal.parse(JSON.parse(answer)) };
   }
 }

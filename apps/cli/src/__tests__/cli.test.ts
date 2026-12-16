@@ -14,65 +14,26 @@ function run(...args: string[]) {
   return { status: result.status, output: JSON.parse(result.stdout) };
 }
 
-function configure(languages = ['typescript'], testCmd = '') {
-  fs.writeFileSync(path.join(root, 'hygiene.config.json'), JSON.stringify({
-    languages, verification: { typecheckCmd: '', testCmd },
-  }));
-}
-
 describe('built hygiene CLI', () => {
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-cli-'));
-    configure();
   });
 
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  it('accepts Antigravity and rejects the removed Gemini CLI backend before scanning', () => {
-    expect(run('run', '--dry-run', '--agent', 'antigravity').status).toBe(0);
-    const result = spawnSync(process.execPath, [cli, 'run', '--dry-run', '--agent', 'gemini'], {
-      cwd: root, encoding: 'utf8',
-    });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('antigravity');
+  it.each(['run', 'verify', 'apply-deterministic', 'lock-rules'])('removes %s', (name) => {
+    expect(spawnSync(process.execPath, [cli, name]).status).toBe(1);
   });
 
-  it('rejects a regression and compares the same paths as a saved scan', () => {
-    fs.writeFileSync(path.join(root, 'a.ts'), 'try {} catch {}');
-    fs.writeFileSync(path.join(root, 'b.ts'), 'export const b = 1;');
-    const file = path.join(root, 'baseline.json');
-    fs.writeFileSync(file, '{"findingsCount":0}');
-    expect(run('verify', '--baseline', file)).toMatchObject({
-      status: 1, output: { status: 'REJECT', metricDelta: { findingsDelta: 1 } },
-    });
-    const baseline = run('scan', '--format', 'json', '--paths', 'b.ts').output;
-    fs.writeFileSync(file, JSON.stringify(baseline));
-    expect(run('verify', '--baseline', file)).toMatchObject({
-      status: 0, output: { status: 'PASS', metricDelta: { findingsDelta: 0 } },
-    });
-    fs.writeFileSync(file, '{"findingsCount":1,"avgComplexity":0}');
-    expect(run('verify', '--baseline', file).output.status).toBe('REJECT');
-  });
-
-  it('applies one idempotent ls-lint config across three languages', () => {
-    configure(['typescript', 'python', 'go']);
-    fs.writeFileSync(path.join(root, 'accepted.json'), '[]');
-    const lock = () => run('lock-rules', '--findings', 'accepted.json', '--apply').output;
-    const file = path.join(root, '.ls-lint.yml');
-    const result = lock();
-    expect(result.appliedFiles.filter((f: string) => f === '.ls-lint.yml')).toHaveLength(1);
-    const first = fs.readFileSync(file, 'utf8');
-    for (const value of ['.ts:', '.py:', '.go:', 'node_modules', '__pycache__', 'vendor']) {
-      expect(first).toContain(value);
-    }
-    lock();
-    expect(fs.readFileSync(file, 'utf8')).toBe(first);
+  it('rejects legacy CI policy in analysis configuration', () => {
+    fs.writeFileSync(path.join(root, 'hygiene.config.json'), '{"verification":{}}');
+    expect(spawnSync(process.execPath, [cli, 'scan', '--cwd', root]).status).toBe(1);
   });
 
   it('runs an approved ESLint edit and exits nonzero on verification rejection', () => {
     const bin = path.join(root, 'node_modules/.bin');
     fs.mkdirSync(bin, { recursive: true });
-    fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n.hygiene-worktrees/\n');
+    fs.writeFileSync(path.join(root, '.gitignore'), 'report.json\npolicy.json\n');
     fs.writeFileSync(path.join(root, 'a.ts'), 'a?.x;');
     fs.writeFileSync(path.join(root, 'eslint.config.js'), 'module.exports = [];');
     fs.writeFileSync(path.join(root, 'eslint.cjs'), `
@@ -90,19 +51,33 @@ describe('built hygiene CLI', () => {
     }
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
     git('init', '-b', 'main');
-    git('add', '.');
+    git('config', 'core.autocrlf', 'false');
+    git('add', '-f', '.');
     git('-c', 'user.email=test@example.org', '-c', 'user.name=Test', 'commit', '-m', 'init');
-    const approved = run('run', '--approve-tier-a');
-    expect(approved.status).toBe(0);
-    expect(approved.output.verification.status).toBe('PASS');
-    expect(approved.output.diffPatch).toContain('+a.x;');
-    expect(approved.output.lockRulePatches).toHaveLength(1);
+    const ci = fileURLToPath(new URL('../../../ci/dist/index.js', import.meta.url));
+    const scan = run('scan', '--format', 'json').output;
+    const id = scan.findings[0].id;
+    const save = () => fs.writeFileSync(path.join(root, 'report.json'), JSON.stringify(scan));
+    save();
+    const suggest = () => run('suggest', 'report.json', '--ids', id).output;
+    expect(suggest().patches[0].content).toBe('a.x;');
+    fs.writeFileSync(path.join(root, 'b.ts'), 'try {} catch {}');
+    expect(suggest().patches[0].content).toBe('a.x;');
+    const args = ['auto-refactor', '--cwd', root, '--report', 'report.json', '--ids', id,
+      '--scope', 'a.ts', '--policy', 'policy.json'];
+    for (const exit of [0, 1]) {
+      fs.writeFileSync(path.join(root, 'policy.json'), JSON.stringify({
+        autoRefactor: { typecheckCmd: 'node -v', testCmd: 'node -e "process.exit(' + exit + ')"' },
+      }));
+      const res = spawnSync(process.execPath, [ci, ...args], { encoding: 'utf8' });
+      expect(res.status, res.stderr + res.stdout).toBe(exit);
+      const output = JSON.parse(res.stdout);
+      if (exit) expect(output.diffPatch).toBeUndefined();
+      else expect(output.diffPatch).toContain('+a.x;');
+    }
+    scan.findings[0].fix.edits[0].text = 'untrusted';
+    save();
+    expect(spawnSync(process.execPath, [ci, ...args]).status).toBe(2);
     expect(fs.readFileSync(path.join(root, 'a.ts'), 'utf8')).toBe('a?.x;');
-    configure(['typescript'], 'node -e "process.exit(1)"');
-    const rejected = run('run', '--approve-ids', approved.output.approvedIds[0]);
-    expect(rejected.status).toBe(1);
-    expect(rejected.output.verification.status).toBe('REJECT');
-    expect(rejected.output.lockRulePatches).toEqual([]);
-    expect(rejected.output.diffPatch).toBeUndefined();
   });
 });

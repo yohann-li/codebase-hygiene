@@ -1,15 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { applyRulePatches, DEFAULT_HYGIENE_CONFIG } from '@hygiene/core';
+import { DEFAULT_HYGIENE_CONFIG } from '@hygiene/core';
 import { scanControlFlowPack } from '@hygiene/pack-control-flow';
 import { scanStructurePack } from '@hygiene/pack-structure';
-import type { LspClient, LspDocumentSymbol } from '@hygiene/shared-analyzers';
 import {
   analyzeGoStructureSignals,
-  applyGoDeterministicFix,
   createGoAdapter,
   generateGoLockRulesPatch,
   getGoSymbolCallers,
@@ -17,47 +14,6 @@ import {
   parseGolangciLintJson,
   parseGoVetOutput,
 } from '../index.js';
-
-function createMockGoLsp(renameMap?: {
-  callerFile: string;
-  oldImport: string;
-  newImport: string;
-}): LspClient {
-  return {
-    async initialize() {},
-    openDocument() {},
-    closeDocument() {},
-    async references() {
-      return [];
-    },
-    async documentSymbols(): Promise<LspDocumentSymbol[]> {
-      return [];
-    },
-    async willRenameFiles(renames) {
-      if (!renameMap || !renames[0]) return null;
-      return {
-        documentChanges: [
-          {
-            textDocument: {
-              uri: pathToFileURL(renameMap.callerFile).href,
-              version: 1,
-            },
-            edits: [
-              {
-                range: {
-                  start: { line: 1, character: 8 },
-                  end: { line: 1, character: 8 + renameMap.oldImport.length },
-                },
-                newText: renameMap.newImport,
-              },
-            ],
-          },
-        ],
-      };
-    },
-    async shutdown() {},
-  };
-}
 
 describe('@hygiene/adapter-go', () => {
   it('parses golangci-lint, deadcode, and go vet outputs cleanly', () => {
@@ -220,7 +176,7 @@ func CalcTier(tier *string) string {
     }
   });
 
-  it('detects Go structure signals, applies LSP renames, and merges lock-rules cleanly', async () => {
+  it('detects Go structure signals, and merges lock-rules cleanly', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-go-str-'));
     try {
       const srcDir = path.join(tmpDir, 'src');
@@ -295,40 +251,6 @@ func Run() int { return DoMisc() }
         packReport.findings.some((f) => f.ruleId === 'go-internal-or-util-import'),
       ).toBe(true);
 
-      const applyRes = await applyGoDeterministicFix(
-        tmpDir,
-        [
-          {
-            id: 'go-ren-1',
-            language: 'go',
-            pack: 'structure',
-            scope: 'file',
-            ruleId: 'ls-lint-naming',
-            targets: [
-              { filePath: 'src/misc_file.go' },
-              { filePath: 'src/invoice_calc.go' },
-            ],
-            evidence: { staticSignals: ['ls-lint'] },
-            tier: 'A',
-            proposedAction: 'RENAME_TO_DOMAIN',
-            confidence: 'high',
-            autofixable: true,
-          },
-        ],
-        () =>
-          createMockGoLsp({
-            callerFile: path.join(srcDir, 'caller.go'),
-            oldImport: './misc_file.go',
-            newImport: './invoice_calc.go',
-          }),
-      );
-      expect(applyRes.appliedIds).toEqual(['go-ren-1']);
-      expect(fs.existsSync(path.join(srcDir, 'misc_file.go'))).toBe(false);
-      expect(fs.existsSync(path.join(srcDir, 'invoice_calc.go'))).toBe(true);
-      expect(fs.readFileSync(path.join(srcDir, 'caller.go'), 'utf8')).toContain(
-        './invoice_calc.go',
-      );
-
       // Incremental lock-rules merge
       fs.writeFileSync(
         path.join(tmpDir, '.golangci.yml'),
@@ -357,7 +279,7 @@ func Run() int { return DoMisc() }
         '.golangci.yml',
         '.ls-lint.yml',
       ]);
-      applyRulePatches(tmpDir, patches);
+      for (const patch of patches) fs.writeFileSync(path.join(tmpDir, patch.targetFile), patch.content);
       const golangci = fs.readFileSync(path.join(tmpDir, '.golangci.yml'), 'utf8');
       expect(golangci).toContain('- govet');
       expect(golangci).toContain('- errcheck');
@@ -367,43 +289,4 @@ func Run() int { return DoMisc() }
     }
   });
 
-  it('preserves both files when a rename target exists and LSP returns null', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rename-'));
-    try {
-      const targets = ['source.go', 'dest.go'].map((filePath) => ({ filePath }));
-      for (const { filePath } of targets) fs.writeFileSync(path.join(root, filePath), filePath);
-      const result = await applyGoDeterministicFix(root, [{
-        id: 'rename', language: 'go', pack: 'structure', scope: 'file', ruleId: 'rename',
-        targets, evidence: { staticSignals: [] }, confidence: 'high',
-        proposedAction: 'RENAME_TO_DOMAIN', autofixable: true,
-      }], () => createMockGoLsp());
-      expect(result).toMatchObject({ skippedIds: ['rename'], appliedIds: [], modifiedFiles: [] });
-      for (const { filePath } of targets) {
-        expect(fs.readFileSync(path.join(root, filePath), 'utf8')).toBe(filePath);
-      }
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
-  it('handles unsupported gopls file operations only for simple same-package moves', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'go-rename-'));
-    try {
-      fs.writeFileSync(path.join(root, 'source.go'), 'package demo\n');
-      for (const filePath of ['other/dest.go', 'dest_test.go', 'dest.go']) {
-        const result = await applyGoDeterministicFix(root, [{
-          id: 'r', language: 'go', pack: 'structure', scope: 'file', ruleId: 'rename',
-          targets: [{ filePath: 'source.go' }, { filePath }], evidence: { staticSignals: [] },
-          proposedAction: 'RENAME_TO_DOMAIN', confidence: 'high', autofixable: true,
-        }], () => ({
-          ...createMockGoLsp(),
-          async willRenameFiles() {
-            throw new Error('JSON RPC method not found: "WillRenameFiles" not yet implemented');
-          },
-        }));
-        expect(result.appliedIds).toEqual(filePath === 'dest.go' ? ['r'] : []);
-      }
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
 });

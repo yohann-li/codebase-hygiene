@@ -59,7 +59,7 @@ export async function runTypescriptEslintCheck(
   if (!hasConfig) {
     return {
       findings: [],
-      warnings: ['No ESLint config found in target repo; skipped @typescript-eslint/no-unnecessary-condition check.'],
+      warnings: ['[unconfigured] No ESLint config found in target repo; skipped @typescript-eslint/no-unnecessary-condition check.'],
     };
   }
 
@@ -115,6 +115,7 @@ export function parseEslintJson(
     source?: string;
     messages: Array<{
       ruleId: string | null;
+      fatal?: boolean;
       message: string;
       line?: number;
       endLine?: number;
@@ -130,6 +131,7 @@ export function parseEslintJson(
     const relPath = normalizeToPosixPath(path.relative(rootDir, abs));
     let source = file.source;
     for (const msg of file.messages) {
+      if (msg.fatal) throw new Error('ESLint failed: ' + msg.message);
       if (msg.ruleId !== '@typescript-eslint/no-unnecessary-condition') {
         continue;
       }
@@ -182,7 +184,7 @@ export async function runKnipCheck(
 ): Promise<ExternalToolResult<StructureAction>> {
   const resolvedRoot = path.resolve(rootDir);
   if (!fs.existsSync(path.join(resolvedRoot, 'package.json'))) {
-    return { findings: [], warnings: ['No package.json found; knip skipped.'] };
+    return { findings: [], warnings: ['[unconfigured] No package.json found; knip skipped.'] };
   }
 
   const binPath = resolveLocalBin(resolvedRoot, 'knip');
@@ -266,7 +268,7 @@ export async function runDependencyCruiserCheck(
   if (!configFile) {
     return {
       findings: [],
-      warnings: ['No .dependency-cruiser config found; boundary/cycle check skipped.'],
+      warnings: ['[unconfigured] No .dependency-cruiser config found; boundary/cycle check skipped.'],
     };
   }
 

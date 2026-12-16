@@ -6,7 +6,7 @@ export default defineConfig({
     style: 'feature-sliced',
     sharedThreshold: 3,
     legacyAclDir: 'packages/adapters/legacy',
-    entryBoundaries: ['apps/cli/src/**', 'apps/mcp-server/src/**'],
+    entryBoundaries: ['apps/cli/src/**', 'apps/ci/src/**', 'apps/mcp-server/src/**'],
   },
   baseline: {
     browserslistOrEngines: 'node >= 22',
@@ -16,11 +16,5 @@ export default defineConfig({
   guardrails: {
     ruleOfThree: true,
     forbidLineCountOnlySplit: true,
-    maxFilesPerPr: 15,
-    strictScopeOnly: true,
-  },
-  verification: {
-    typecheckCmd: 'pnpm typecheck',
-    testCmd: 'pnpm test',
   },
 });

@@ -21,32 +21,32 @@ importers:
         specifier: ^5.1.0
         version: 5.1.2(@types/node@22.20.8)(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
 
-  apps/cli:
+  apps/ci:
     dependencies:
-      '@hygiene/adapter-go':
-        specifier: workspace:*
-        version: link:../../packages/adapters/adapter-go
-      '@hygiene/adapter-python':
-        specifier: workspace:*
-        version: link:../../packages/adapters/adapter-python
-      '@hygiene/adapter-ts':
-        specifier: workspace:*
-        version: link:../../packages/adapters/adapter-ts
-      '@hygiene/agent-runtime':
-        specifier: workspace:*
-        version: link:../../packages/agent-runtime
       '@hygiene/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@hygiene/pack-control-flow':
+      '@hygiene/tools':
         specifier: workspace:*
-        version: link:../../packages/pack-control-flow
-      '@hygiene/pack-structure':
+        version: link:../../packages/tools
+      '@hygiene/agent-runtime':
         specifier: workspace:*
-        version: link:../../packages/pack-structure
+        version: link:../../packages/agent-runtime
       '@hygiene/verifier':
         specifier: workspace:*
         version: link:../../packages/verifier
+      commander:
+        specifier: ^14.0.0
+        version: 14.0.3
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.7
+
+  apps/cli:
+    dependencies:
+      '@hygiene/tools':
+        specifier: workspace:*
+        version: link:../../packages/tools
       commander:
         specifier: ^14.0.0
         version: 14.0.3
@@ -62,27 +62,9 @@ importers:
 
   apps/mcp-server:
     dependencies:
-      '@hygiene/adapter-go':
+      '@hygiene/tools':
         specifier: workspace:*
-        version: link:../../packages/adapters/adapter-go
-      '@hygiene/adapter-python':
-        specifier: workspace:*
-        version: link:../../packages/adapters/adapter-python
-      '@hygiene/adapter-ts':
-        specifier: workspace:*
-        version: link:../../packages/adapters/adapter-ts
-      '@hygiene/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@hygiene/pack-control-flow':
-        specifier: workspace:*
-        version: link:../../packages/pack-control-flow
-      '@hygiene/pack-structure':
-        specifier: workspace:*
-        version: link:../../packages/pack-structure
-      '@hygiene/verifier':
-        specifier: workspace:*
-        version: link:../../packages/verifier
+        version: link:../../packages/tools
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
@@ -134,18 +116,12 @@ importers:
       '@hygiene/core':
         specifier: workspace:*
         version: link:../core
-      '@hygiene/pack-control-flow':
-        specifier: workspace:*
-        version: link:../pack-control-flow
-      '@hygiene/pack-structure':
-        specifier: workspace:*
-        version: link:../pack-structure
       '@hygiene/skills':
         specifier: workspace:*
         version: link:../skills
-      '@hygiene/verifier':
-        specifier: workspace:*
-        version: link:../verifier
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.7
 
   packages/core:
     dependencies:
@@ -193,6 +169,33 @@ importers:
         version: 4.6.7
 
   packages/skills: {}
+
+  packages/tools:
+    dependencies:
+      '@hygiene/core':
+        specifier: workspace:*
+        version: link:../core
+      '@hygiene/adapter-ts':
+        specifier: workspace:*
+        version: link:../adapters/adapter-ts
+      '@hygiene/adapter-go':
+        specifier: workspace:*
+        version: link:../adapters/adapter-go
+      '@hygiene/adapter-python':
+        specifier: workspace:*
+        version: link:../adapters/adapter-python
+      '@hygiene/pack-control-flow':
+        specifier: workspace:*
+        version: link:../pack-control-flow
+      '@hygiene/pack-structure':
+        specifier: workspace:*
+        version: link:../pack-structure
+      '@hygiene/shared-analyzers':
+        specifier: workspace:*
+        version: link:../shared-analyzers
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.7
 
   packages/verifier:
     dependencies:

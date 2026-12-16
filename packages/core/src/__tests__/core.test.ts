@@ -56,19 +56,19 @@ describe('@hygiene/core', () => {
         path.join(tmpDir, 'hygiene.config.json'),
         JSON.stringify({
           languages: ['typescript'],
-          guardrails: { maxFilesPerPr: 8 },
+          guardrails: { ruleOfThree: false },
         }),
         'utf8',
       );
       const loaded = await loadHygieneConfig(tmpDir);
       expect(loaded.isDefault).toBe(false);
-      expect(loaded.config.guardrails.maxFilesPerPr).toBe(8);
+      expect(loaded.config.guardrails.ruleOfThree).toBe(false);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
-  it('enforces Rule of Three, anti-file-itis, and dead-branch short-circuiting in arbitrator', () => {
+  it('enforces Rule of Three, anti-file-itis, and independent diagnostics in arbitrator', () => {
     const findings: Finding[] = [
       // Should be filtered: CONSOLIDATE_POLY with < 3 occurrences
       {
@@ -128,9 +128,9 @@ describe('@hygiene/core', () => {
     ];
 
     const result = arbitrateFindings(findings, DEFAULT_HYGIENE_CONFIG);
-    expect(result.findings).toHaveLength(1);
+    expect(result.findings).toHaveLength(2);
     expect(result.findings[0]?.id).toBe('det-delete');
-    expect(result.droppedCount).toBe(3);
+    expect(result.droppedCount).toBe(2);
 
     const report = {
       pack: 'control-flow' as const,
@@ -141,7 +141,20 @@ describe('@hygiene/core', () => {
       warnings: [],
     };
     expect(renderMarkdownReport(report)).toContain('det-delete');
-    expect(JSON.parse(renderJsonReport(report)).summary.total).toBe(1);
+    expect(JSON.parse(renderJsonReport(report)).summary.total).toBe(2);
+  });
+
+  it('preserves A-B and A-C regardless of order and merges only duplicates', () => {
+    const pair = (id: string): Finding => ({
+      id, pack: 'structure', language: 'generic', ruleId: 'git-temporal-coupling',
+      scope: 'directory', targets: [{ filePath: 'A' }, { filePath: id }],
+      evidence: { staticSignals: ['shared-commits:3'] }, confidence: 'high', autofixable: false,
+    });
+    for (const input of [['B', 'C', 'B'], ['C', 'B', 'C']]) {
+      const result = arbitrateFindings(input.map(pair), DEFAULT_HYGIENE_CONFIG);
+      expect(result.findings.map((f) => f.id)).toEqual(['B', 'C']);
+      expect(result.droppedCount).toBe(1);
+    }
   });
 
   it.each([0, 1, 2, 9, 10, 19, 100])('compares the full component count %i', (n) => {

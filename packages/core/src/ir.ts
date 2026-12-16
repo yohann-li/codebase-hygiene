@@ -49,7 +49,7 @@ export const FindingTargetSchema = z.object({
 export type FindingTarget = z.infer<typeof FindingTargetSchema>;
 
 export const GitContextSchema = z.object({
-  lastModifiedAt: z.string(),
+  lastModifiedAt: z.string().optional(),
   coChangeScore: z.number().min(0).max(1).optional(),
   originCommitMsg: z.string().optional(),
 });
@@ -115,4 +115,9 @@ export function createFindingId(parts: Array<string | number | undefined>): stri
     .map((p) => String(p))
     .join(':');
   return createHash('sha256').update(normalized).digest('hex').slice(0, 12);
+}
+
+export function inScope(file: string, paths: string[]): boolean {
+  const name = normalizeToPosixPath(file);
+  return !paths.length || paths.some((p) => p === '.' || name === p || name.startsWith(p + '/'));
 }

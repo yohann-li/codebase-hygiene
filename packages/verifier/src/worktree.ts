@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import fs from 'node:fs';
+import os from 'node:os';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -8,42 +9,41 @@ const execFileAsync = promisify(execFile);
 export interface WorktreeSandbox {
   rootDir: string;
   worktreePath: string;
-  label: string;
+  commit: string;
 }
 
 export async function createWorktreeSandbox(
   rootDir: string,
-  labelPrefix = 'hygiene',
 ): Promise<WorktreeSandbox> {
   const resolvedRoot = path.resolve(rootDir);
-  const worktreesBase = path.join(resolvedRoot, '.hygiene-worktrees');
-  fs.mkdirSync(worktreesBase, { recursive: true });
-  const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const label = `${labelPrefix}-${uniqueSuffix}`;
-  const worktreePath = path.join(worktreesBase, label);
-
+  const worktreePath = path.join(os.tmpdir(), 'hygiene-' + randomUUID());
+  const git = async (flag: string) =>
+    (await execFileAsync('git', ['rev-parse', flag], { cwd: resolvedRoot })).stdout.trim();
+  if (await git('--show-prefix')) throw new Error('Expected the Git repository root.');
+  const commit = await git('HEAD');
   await execFileAsync(
     'git',
-    ['worktree', 'add', '--detach', worktreePath, 'HEAD'],
+    ['worktree', 'add', '--detach', worktreePath, commit],
     { cwd: resolvedRoot, timeout: 15000 },
   );
 
   return {
     rootDir: resolvedRoot,
     worktreePath,
-    label,
+    commit,
   };
 }
 
 export async function exportWorktreeDiff(
   sandbox: WorktreeSandbox,
 ): Promise<string> {
-  await execFileAsync('git', ['add', '-N', '.'], {
+  const { stdout: head } = await execFileAsync('git', ['rev-parse', 'HEAD'], {
     cwd: sandbox.worktreePath,
     timeout: 10000,
   });
 
-  const { stdout } = await execFileAsync('git', ['diff', '--binary', 'HEAD'], {
+  if (head.trim() !== sandbox.commit) throw new Error('Worktree HEAD changed.');
+  const { stdout } = await execFileAsync('git', ['diff', '--binary', '--no-ext-diff', sandbox.commit], {
     cwd: sandbox.worktreePath,
     timeout: 15000,
     maxBuffer: 8 * 1024 * 1024,
@@ -54,21 +54,8 @@ export async function exportWorktreeDiff(
 export async function cleanupWorktreeSandbox(
   sandbox: WorktreeSandbox,
 ): Promise<void> {
-  try {
-    await execFileAsync(
-      'git',
-      ['worktree', 'remove', '--force', sandbox.worktreePath],
-      { cwd: sandbox.rootDir, timeout: 15000 },
-    );
-  } catch {
-    fs.rmSync(sandbox.worktreePath, { recursive: true, force: true });
-    try {
-      await execFileAsync('git', ['worktree', 'prune'], {
-        cwd: sandbox.rootDir,
-        timeout: 10000,
-      });
-    } catch {
-      // Ignore prune error
-    }
-  }
+  await execFileAsync(
+    'git', ['worktree', 'remove', '--force', sandbox.worktreePath],
+    { cwd: sandbox.rootDir, timeout: 30000 },
+  );
 }

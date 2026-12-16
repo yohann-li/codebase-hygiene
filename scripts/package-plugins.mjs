@@ -14,8 +14,11 @@ function includeRuntime(file) {
   if (relative === '') return true;
   if (relative === 'node_modules') return true;
   if (!relative.startsWith('node_modules/')) return false;
+  if (/(^|\/)node_modules\/@hygiene\/(ci|agent-runtime|verifier|skills)(\/|$)/.test(relative)) {
+    throw new Error('Unexpected automation dependency in desktop runtime: ' + relative);
+  }
   if (relative.split('/').some((part) => part.startsWith('.'))) return false;
-  if (/^node_modules\/@hygiene\/[^/]+\/(src|tsconfig.json)$/.test(relative)) return false;
+  if (/^node_modules\/@hygiene\/[^/]+\/(src|tests|tsconfig\.json|README\.md)$/.test(relative)) return false;
   if (/^node_modules\/@ast-grep\/cli-[^/]+\/sg(\.exe)?$/.test(relative)) return false;
   if (file.endsWith('.map') || file.endsWith('.d.ts')) return false;
   if (fs.lstatSync(file).isSymbolicLink()) throw new Error(`Unexpected runtime link: ${file}`);

@@ -1,6 +1,6 @@
 # Install Hygiene for local coding sessions
 
-Choose the archive for your OS and CPU. Use `agent-plugin` for Codex, `claude-code-plugin` for Claude Code or `antigravity-plugin` for Antigravity. Install Node.js 22 or later on the desktop app's PATH. Git is needed for history and scope checks. The archive includes the scanner, native ast-grep, rules and two skills. No package installation, acpx or extra model credentials are required.
+Choose the archive for your OS and CPU. Use `agent-plugin` for Codex, `claude-code-plugin` for Claude Code or `antigravity-plugin` for Antigravity. Install Node.js 22 or later on the desktop app's PATH. Git is needed for history queries. The archive includes the scanner, native ast-grep, rules and two skills. No package installation, acpx or extra model credentials are required.
 
 Extract the **entire archive**, including dot directories, into a short permanent path outside your project. Run the commands below from the extracted directory. Keep that directory for local marketplace refreshes.
 
@@ -38,8 +38,8 @@ Restart the app and check Customizations → Installed. Check that both skills *
 
 ## First audit
 
-Open a trusted project. Ask “Use Hygiene to audit src for swallowed errors. Show evidence and skipped checks. Do not edit.” For structure ask “Use Hygiene to audit module boundaries and coupling.” Check that the reported root and languages match the project. Select finding IDs and exact files before asking for changes. Approve rule patches separately.
+Open a trusted project. Ask “Use Hygiene to audit src for swallowed errors. Show evidence and skipped checks. Do not edit.” For structure ask “Use Hygiene to audit module boundaries and coupling.” Check that the reported root and languages match the project. A focused request like “Show callers of parseOrder in src/order.ts” can use a single tool. Give your host explicit permission before edits.
 
-The default language is TypeScript. For a mixed project, set `languages` in the project's `hygiene.config.json` to `["typescript", "python", "go"]`. Configure `verification.typecheckCmd` and `verification.testCmd` for that project. The defaults run `pnpm typecheck` and `pnpm test`. Verification needs a Git checkout with a commit. Scans can execute project configuration and external tools. Verification runs project commands. Only use trusted repositories.
+The default language is TypeScript. For a mixed project, set `languages` in the project's `hygiene.config.json` to `["typescript", "python", "go"]`. The eight tools return evidence, differences or patch previews. Your host controls investigation, edits and checks. Scanning can execute project configuration and local analyzers. Use trusted projects only. No CI policy file is needed.
 
 If the server cannot start, confirm Node is visible to the desktop process and check that `runtime/node_modules/@hygiene/mcp-server/dist/index.js` exists inside the installed plugin. Never install the unbuilt source folders or fetch a similarly named npm package.

@@ -1,12 +1,12 @@
 {
   "name": "codebase-hygiene",
   "owner": { "name": "Codebase Hygiene" },
-  "metadata": { "description": "Local control flow and structure audits with verified fixes." },
+  "metadata": { "description": "Read-only control flow and structure tools, patch previews and engineering guidance for TypeScript, Python and Go." },
   "plugins": [
     {
       "name": "hygiene",
       "source": "./plugins/claude-code-plugin",
-      "description": "Review and verify local control flow and structure changes."
+      "description": "Read-only control flow and structure tools, patch previews and engineering guidance for TypeScript, Python and Go."
     }
   ]
 }

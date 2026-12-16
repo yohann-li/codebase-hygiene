@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {
   arbitrateFindings,
+  inScope,
   normalizeToPosixPath,
   summarizeFindings,
   type Finding,
@@ -49,12 +50,7 @@ export async function scanControlFlowPack(
   for (const adapter of options.adapters) {
     const adapterFindings = await adapter.scanControlFlow(resolvedRoot, paths);
     rawFindings.push(...adapterFindings);
-    const maybeAdapter = adapter as LanguageAdapter & {
-      consumeWarnings?: () => string[];
-    };
-    if (typeof maybeAdapter.consumeWarnings === 'function') {
-      warnings.push(...maybeAdapter.consumeWarnings());
-    }
+    warnings.push(...(adapter.consumeWarnings?.() ?? []));
 
     const files = collectTargetFiles(resolvedRoot, paths, adapter.fileExtensions);
     const minDistinct = options.config.guardrails.ruleOfThree ? 3 : 2;
@@ -166,6 +162,7 @@ export async function scanControlFlowPack(
         try {
           callers = await adapter.getSymbolCallers(primary.filePath, primary.symbol);
         } catch {
+          warnings.push('Caller analysis failed for ' + cacheKey);
           callers = [];
         }
         callerCache.set(cacheKey, callers);
@@ -198,7 +195,10 @@ export async function scanControlFlowPack(
     }
   }
 
-  const arbitrated = arbitrateFindings(enriched, options.config);
+  const arbitrated = arbitrateFindings(
+    enriched.filter((finding) => finding.targets.some((t) => inScope(t.filePath, paths))),
+    options.config,
+  );
 
   if (options.enrichGitBlame !== false) {
     const blameLimit = Math.min(arbitrated.findings.length, 40);

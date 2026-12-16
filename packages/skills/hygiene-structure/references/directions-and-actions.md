@@ -2,13 +2,13 @@
 
 ## Audit Tiers
 
-- **Tier A (High Confidence, Safe)**: Lossless domain renames or dead orphan boundary cleanups backed by deterministic tooling.
+- **Tier A (High Confidence)**: Lossless domain renames or dead orphan boundary cleanups backed by deterministic tooling.
 - **Tier B (Verify Before Moving)**: Co-location by co-change, dumping-ground dissolution, cohesion splits, shallow merges, and cycle breaking.
 - **Tier C (Keep)**: Cohesive deep modules or intentional architectural facades.
 
 ## Decision tree
 
-Require objective scanner evidence for each recommendation. Preserve behavior, imports and public contracts throughout a structure change.
+Require objective evidence for each recommendation. Preserve behavior, imports and public contracts throughout a structure change.
 
 - Check `architecture.style` and trace callers to establish ownership. Use `architecture.sharedThreshold` (default 3 independent domains) for shared code. Keep code below that threshold with its primary domain.
 - For distant files, check shared commits and co-change scores before co-locating them. For unrelated exports, route each to its owning domain. Renaming `utils` to `misc` leaves the problem intact.
@@ -44,7 +44,7 @@ Require objective scanner evidence for each recommendation. Preserve behavior, i
 | --- | --- |
 | `CO_LOCATE_BY_CHANGE` | Cross-directory pair with `sharedCommits >= 3` and `coChangeScore >= 0.5`; also used to sink premature `shared/` code used by `< sharedThreshold` domains. |
 | `DISSOLVE_DUMPING_GROUND` | `utils`/`helpers`/`common` file with high export fan-out and low intra-file cohesion; move exports into caller business domains. |
-| `SPLIT_BY_COHESION` | Requires `disconnected-components >= 2` or co-change cluster separation (line count alone is rejected by `arbitrateFindings`). |
+| `SPLIT_BY_COHESION` | Requires `disconnected-components >= 2` or co-change cluster separation (line count alone is insufficient). |
 | `MERGE_SHALLOW_FILES` | Small module (`<= 25` non-empty lines, `1` export) with exactly `1` external caller and no independent reuse boundary. |
 | `ENCAPSULATE_BOUNDARY` | Circular dependency, deep relative import (`../../`), or internal penetration; introduce public module facade and break cycles. |
 | `RENAME_TO_DOMAIN` | Filename violates `ls-lint` convention or contradicts exported domain responsibility; rename with lossless import rewrites. |

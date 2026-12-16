@@ -60,7 +60,7 @@ export async function runLsLint(rootDir: string): Promise<LsLintResult> {
   if (!configExists) {
     return {
       findings: [],
-      warnings: ['No .ls-lint.yml found; directory naming check skipped.'],
+      warnings: ['[unconfigured] No .ls-lint.yml found; directory naming check skipped.'],
     };
   }
 

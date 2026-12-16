@@ -1,11 +1,10 @@
+import { previewSourceFixes } from '@hygiene/shared-analyzers';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyRulePatches } from '@hygiene/core';
 import {
   analyzeTsStructureSignals,
-  applyTsDeterministicFix,
   generateTsLockRulesPatch,
   parseDepcruiseJson,
   parseEslintJson,
@@ -88,115 +87,6 @@ describe('@hygiene/adapter-ts', () => {
     expect(depFindings[0]?.evidence.staticSignals).toContain(
       'circular-dependency-length:2',
     );
-  });
-
-  it('applies deterministic RENAME_TO_DOMAIN moves and rewrites sibling imports losslessly', async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-rename-'));
-    try {
-      const srcDir = path.join(tmpDir, 'src');
-      fs.mkdirSync(srcDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(tmpDir, 'tsconfig.json'),
-        JSON.stringify({
-          compilerOptions: {
-            target: 'ES2022',
-            module: 'NodeNext',
-            moduleResolution: 'NodeNext',
-          },
-        }),
-        'utf8',
-      );
-      fs.writeFileSync(
-        path.join(srcDir, 'misc.ts'),
-        `export function formatInvoice() { return 'INV-1'; }\n`,
-        'utf8',
-      );
-      fs.writeFileSync(
-        path.join(srcDir, 'consumer.ts'),
-        `import { formatInvoice } from './misc.js';\nexport const out = formatInvoice();\n`,
-        'utf8',
-      );
-
-      const res = await applyTsDeterministicFix(tmpDir, [
-        {
-          id: 'rename-1',
-          language: 'typescript',
-          pack: 'structure',
-          scope: 'file',
-          ruleId: 'ls-lint-naming',
-          targets: [
-            { filePath: 'src/misc.ts' },
-            { filePath: 'src/invoice-formatter.ts' },
-          ],
-          evidence: { staticSignals: ['ls-lint'] },
-          tier: 'A',
-          proposedAction: 'RENAME_TO_DOMAIN',
-          confidence: 'high',
-          autofixable: true,
-        },
-      ]);
-
-      expect(res.appliedIds).toEqual(['rename-1']);
-      expect(fs.existsSync(path.join(srcDir, 'misc.ts'))).toBe(false);
-      expect(fs.existsSync(path.join(srcDir, 'invoice-formatter.ts'))).toBe(true);
-      const consumerText = fs.readFileSync(path.join(srcDir, 'consumer.ts'), 'utf8');
-      expect(consumerText).not.toContain('./misc');
-      expect(consumerText).toMatch(/['"]\.\/invoice-formatter(\.js)?['"]/);
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  it('applies deterministic DELETE on dead symbols and removes unused imports', async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-delete-'));
-    try {
-      const srcDir = path.join(tmpDir, 'src');
-      fs.mkdirSync(srcDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(srcDir, 'dep.ts'),
-        `export const LEGACY_FLAG = true;\nexport const ACTIVE_FLAG = true;\n`,
-        'utf8',
-      );
-      fs.writeFileSync(
-        path.join(srcDir, 'service.ts'),
-        `import { LEGACY_FLAG, ACTIVE_FLAG } from './dep.js';
-
-export function deadLegacyFn() {
-  return LEGACY_FLAG;
-}
-
-export function activeFn() {
-  return ACTIVE_FLAG;
-}
-`,
-        'utf8',
-      );
-
-      const res = await applyTsDeterministicFix(tmpDir, [
-        {
-          id: 'del-1',
-          language: 'typescript',
-          pack: 'control-flow',
-          scope: 'ast-node',
-          ruleId: 'dead-symbol',
-          targets: [{ filePath: 'src/service.ts', symbol: 'deadLegacyFn' }],
-          evidence: { staticSignals: ['knip-unused-export'] },
-          tier: 'A',
-          proposedAction: 'DELETE',
-          confidence: 'high',
-          autofixable: true,
-        },
-      ]);
-
-      expect(res.appliedIds).toEqual(['del-1']);
-      const updated = fs.readFileSync(path.join(srcDir, 'service.ts'), 'utf8');
-      expect(updated).not.toContain('deadLegacyFn');
-      expect(updated).not.toContain('LEGACY_FLAG');
-      expect(updated).toContain('activeFn');
-      expect(updated).toContain('ACTIVE_FLAG');
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
   });
 
   it('includes actionable component-groups in SPLIT_BY_COHESION findings', async () => {
@@ -289,7 +179,7 @@ ignore:
       // First pass: merge into existing files
       const patches1 = generateTsLockRulesPatch(findings, tmpDir);
       expect(patches1.every((p) => p.mode === 'merge')).toBe(true);
-      applyRulePatches(tmpDir, patches1);
+      for (const patch of patches1) fs.writeFileSync(path.join(tmpDir, patch.targetFile), patch.content);
 
       const lsLint1 = fs.readFileSync(path.join(tmpDir, '.ls-lint.yml'), 'utf8');
       expect(lsLint1).toContain('.dir: camelCase'); // user value preserved
@@ -308,7 +198,7 @@ ignore:
 
       // Second pass: idempotent replacement without duplicating blocks
       const patches2 = generateTsLockRulesPatch(findings, tmpDir);
-      applyRulePatches(tmpDir, patches2);
+      for (const patch of patches2) fs.writeFileSync(path.join(tmpDir, patch.targetFile), patch.content);
       const eslint2 = fs.readFileSync(path.join(tmpDir, 'eslint.config.mjs'), 'utf8');
       expect(eslint2).toBe(eslint1);
       const dep2 = fs.readFileSync(path.join(tmpDir, '.dependency-cruiser.cjs'), 'utf8');
@@ -331,7 +221,7 @@ ignore:
     }
   });
 
-  it('applies only the approved ESLint edit and skips stale or missing edits', async () => {
+  it('previews only the selected ESLint edit and rejects stale or missing edits', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fix-'));
     const file = path.join(root, 'a.ts');
     try {
@@ -345,15 +235,10 @@ ignore:
         })),
       }]));
       expect(findings[0]!.id).not.toBe(findings[1]!.id);
-      const result = await applyTsDeterministicFix(root, [findings[1]!]);
-      expect(result).toMatchObject({ appliedIds: [findings[1]!.id], modifiedFiles: ['a.ts'] });
-      expect(fs.readFileSync(file, 'utf8')).toBe('a?.x; b.x;');
-      const stale = await applyTsDeterministicFix(root, [
-        findings[0]!, { ...findings[1]!, fix: undefined },
-      ]);
-      expect(stale.appliedIds).toEqual([]);
-      expect(stale.skippedIds).toHaveLength(2);
-      expect(stale.modifiedFiles).toEqual([]);
+      const updated = previewSourceFixes(source, [findings[1]!]);
+      expect(updated).toBe('a?.x; b.x;');
+      expect(() => previewSourceFixes(updated, [findings[0]!])).toThrow('Stale');
+      expect(() => previewSourceFixes(source, [{ ...findings[1]!, fix: undefined }])).toThrow();
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

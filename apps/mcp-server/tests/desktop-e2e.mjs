@@ -24,7 +24,7 @@ function install(root, name) {
   }
   const run = (cmd, ...args) => execFileSync(cmd, args, {
     cwd: root, env, encoding: 'utf8', timeout: 90_000,
-    shell: process.platform === 'win32' && cmd === 'codex',
+    shell: process.platform === 'win32' && ['codex', 'claude'].includes(cmd),
   });
   const id = 'hygiene@codebase-hygiene';
   if (name === 'agent-plugin') {
@@ -47,7 +47,12 @@ function install(root, name) {
     run('claude', 'plugin', 'install', id);
     const item = JSON.parse(run('claude', 'plugin', 'list', '--json')).find((p) => p.id === id);
     assert.ok(item.enabled && item.mcpServers.hygiene);
-    assert.match(run('claude', 'mcp', 'list'), /plugin:hygiene:hygiene.*Connected/);
+    const health = run('claude', 'mcp', 'list');
+    if (/plugin:hygiene:hygiene.*Not checked \(folder not trusted/.test(health)) {
+      console.warn('SKIP Claude host health probe for untrusted temporary folder. Testing installed stdio directly.');
+    } else {
+      assert.match(health, /plugin:hygiene:hygiene.*Connected/);
+    }
     return {
       plugin: item.installPath,
       uninstall() {
@@ -81,13 +86,7 @@ function fixture(dir) {
   write('src/demo.go', 'package demo\nfunc run(err error) { if err != nil {} }\n');
   write('hygiene.config.json', JSON.stringify({
     languages: ['typescript'],
-    verification: {
-      typecheckCmd: `node "${path.resolve('node_modules/typescript/bin/tsc')}" --noEmit --strict --skipLibCheck src/sample.ts`,
-      testCmd: 'node check.cjs',
-    },
   }));
-  write('check.cjs', "require('node:assert').match(require('node:fs').readFileSync('src/sample.ts','utf8'), /return a\\.x/);");
-  // Provide a deterministic ESLint response. The scanner, fix engine and verifier run for real.
   write('eslint.config.mjs', 'export default [];');
   write('lint.cjs', `
     const filePath = 'src/sample.ts';
@@ -122,6 +121,10 @@ async function exercise(plugin, name) {
   for (const skill of ['hygiene-control-flow', 'hygiene-structure']) {
     assert.ok(fs.existsSync(path.join(plugin, 'skills', skill, 'references/directions-and-actions.md')));
   }
+  const modules = path.join(plugin, 'runtime/node_modules/@hygiene');
+  for (const forbidden of ['ci', 'agent-runtime', 'verifier', 'skills', 'mcp-server/tests']) {
+    assert.ok(!fs.existsSync(path.join(modules, forbidden)), forbidden);
+  }
   const rootDir = path.join(lab, name + ' project');
   const status = fixture(rootDir);
   const options = { cwd: plugin, command: launch.command, args, env: { ...process.env, NODE_PATH: '' } };
@@ -144,7 +147,7 @@ async function exercise(plugin, name) {
     return JSON.parse(text);
   }
   try {
-    assert.equal((await client.listTools()).tools.length, 5);
+    assert.equal((await client.listTools()).tools.length, 8);
     await call('scan_control_flow', { rootDir: undefined }, /rootDir/);
     await call('scan_control_flow', { rootDir: plugin }, /outside the client workspace/);
     await call('scan_structure', { paths: ['../'] }, /relative path/);
@@ -163,50 +166,25 @@ async function exercise(plugin, name) {
     assert.equal(status(), '');
     await client.close();
     client = await connect();
-    const scope = ['src/sample.ts'];
-    const approval = { review: scan.review, findingIds: [fix.id], scope };
-    await call('apply_deterministic', { ...approval, findingIds: [fix.id, 'unknown'] }, /unknown/);
-    await call('apply_deterministic', { ...approval, scope: ['src/ok.ts'] }, /not approved/);
-    const skipped = await call('apply_deterministic', {
-      ...approval, findingIds: [manual.id], scope: ['src/problem.ts'],
-    });
-    assert.equal(skipped.skipped[0].id, manual.id);
+    const selection = { report: scan, findingIds: [fix.id] };
+    const preview = await call('suggest', selection);
+    assert.match(preview.patches[0].content, /return a\.x/);
+    assert.ok((await call('rule_patches', selection)).patches.length);
+    assert.equal((await call('compare', { base: scan, head: report })).delta, 0);
+    assert.deepEqual((await call('co_change', {})).pairs, []);
+    assert.ok((await call('cohesion', { file: 'src/sample.ts' })).components.length);
+    assert.ok((await call('callers', { file: 'src/sample.ts', symbol: 'f' })).warnings.length);
     assert.equal(status(), '');
     const file = path.join(rootDir, 'src/sample.ts');
-    const original = fs.readFileSync(file, 'utf8');
     fs.appendFileSync(file, '// user edit');
-    await call('apply_deterministic', approval, /Stale review/);
-    assert.equal(fs.readFileSync(file, 'utf8'), original + '// user edit');
-    fs.writeFileSync(file, original);
-    const applied = await call('apply_deterministic', approval);
-    assert.deepEqual(applied.appliedIds, [fix.id]);
+    await call('suggest', selection, /Stale/);
     assert.equal(status(), 'M src/sample.ts');
-    await call('apply_deterministic', approval, /Stale review/);
-    const check = await call('verify', { scope, baselineMetrics: scan.baselineMetrics });
-    assert.equal(check.status, 'PASS', JSON.stringify(check));
-    assert.equal(check.checks.length, 2);
-    assert.equal(check.metricDelta.findingsDelta, -1);
-    fs.writeFileSync(path.join(rootDir, 'other.txt'), 'unrelated change');
-    const rejected = await call('verify', { scope, baselineMetrics: scan.baselineMetrics });
-    assert.equal(rejected.status, 'REJECT');
-    assert.match(rejected.reasons.join(' '), /other\.txt/);
-    fs.unlinkSync(path.join(rootDir, 'other.txt'));
-    const acceptedFindings = [fix];
-    const preview = await call('lock_rules', { acceptedFindings });
-    const files = preview.patches.map((patch) => patch.targetFile);
-    assert.ok(files.length);
-    await call('lock_rules', { acceptedFindings, approval: { digest: 'old', scope: files } }, /preview/);
-    assert.equal(status(), 'M src/sample.ts');
-    const locked = await call('lock_rules', {
-      acceptedFindings, approval: { digest: preview.digest, scope: files },
-    });
-    assert.deepEqual(locked.appliedFiles, files);
     fs.writeFileSync(path.join(rootDir, 'hygiene.config.json'), JSON.stringify({ languages: ['go', 'python'] }));
     const polyglot = await call('scan_control_flow', { paths: ['src'] });
     for (const rule of ['py-silent-except', 'go-empty-err-check']) {
       assert.ok(polyglot.findings.some((f) => f.ruleId === rule), JSON.stringify(polyglot));
     }
-    console.log(`PASS ${name}: discovery, roots, CLI, audit, reconnect, approvals, fix, verify, rules, Python and Go`);
+    console.log(`PASS ${name}: discovery, roots, CLI, audit, reconnect, queries, previews, stale source, comparison, Python and Go`);
   } finally {
     await client.close();
   }

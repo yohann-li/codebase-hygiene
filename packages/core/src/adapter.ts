@@ -1,9 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { mergeRulePatches } from './lock-rules.js';
-import { normalizeToPosixPath, type Finding } from './ir.js';
+import type { Finding } from './ir.js';
 
-export type SupportedLanguage = 'typescript' | 'python' | 'go' | 'java';
+export type SupportedLanguage = 'typescript' | 'python' | 'go';
 
 export interface CallerSlice {
   filePath: string;
@@ -11,13 +8,6 @@ export interface CallerSlice {
   callerSymbol?: string;
   snippet: string;
   isEntryBoundary: boolean;
-}
-
-export interface ApplyResult {
-  appliedIds: string[];
-  skippedIds: string[];
-  modifiedFiles: string[];
-  notes: string[];
 }
 
 export interface RulePatch {
@@ -29,32 +19,17 @@ export interface RulePatch {
   content: string;
 }
 
-export function applyRulePatches(rootDir: string, patches: RulePatch[]): string[] {
-  const resolvedRoot = path.resolve(rootDir);
-  const written: string[] = [];
-
-  for (const patch of mergeRulePatches(patches)) {
-    const outFile = path.resolve(resolvedRoot, patch.targetFile);
-    fs.mkdirSync(path.dirname(outFile), { recursive: true });
-    fs.writeFileSync(outFile, patch.content, 'utf8');
-    written.push(normalizeToPosixPath(path.relative(resolvedRoot, outFile)));
-  }
-
-  return written;
-}
-
 export interface LanguageAdapter {
   readonly language: SupportedLanguage;
   readonly fileExtensions: string[];
 
+  consumeWarnings?(): string[];
   getAstGrepRulesDir(): string;
 
   scanControlFlow(rootDir: string, paths: string[]): Promise<Finding[]>;
   scanStructure(rootDir: string, paths: string[]): Promise<Finding[]>;
 
   getSymbolCallers(filePath: string, symbol: string): Promise<CallerSlice[]>;
-
-  applyDeterministicFix(findings: Finding[], rootDir?: string): Promise<ApplyResult>;
 
   generateLockRulesPatch(acceptedFindings: Finding[], rootDir?: string): Promise<RulePatch[]>;
 }

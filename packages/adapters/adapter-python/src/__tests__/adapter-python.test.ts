@@ -1,15 +1,15 @@
+import { previewSourceFixes } from '@hygiene/shared-analyzers';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { arbitrateFindings, applyRulePatches, DEFAULT_HYGIENE_CONFIG } from '@hygiene/core';
+import { arbitrateFindings, DEFAULT_HYGIENE_CONFIG } from '@hygiene/core';
 import { scanControlFlowPack } from '@hygiene/pack-control-flow';
 import { scanStructurePack } from '@hygiene/pack-structure';
 import type { LspClient, LspDocumentSymbol, LspLocation } from '@hygiene/shared-analyzers';
 import {
   analyzePythonStructureSignals,
-  applyPythonDeterministicFix,
   createPythonAdapter,
   generatePythonLockRulesPatch,
   getPythonSymbolCallers,
@@ -22,7 +22,6 @@ import {
 
 function createMockPythonLsp(options?: {
   callerFile?: string;
-  renameMap?: { callerFile: string; lineTextReplacement: string; oldLen: number };
 }): LspClient {
   return {
     async initialize() {},
@@ -39,28 +38,6 @@ function createMockPythonLsp(options?: {
     },
     async documentSymbols(): Promise<LspDocumentSymbol[]> {
       return [];
-    },
-    async willRenameFiles(renames) {
-      if (!options?.renameMap || !renames[0]) return null;
-      return {
-        documentChanges: [
-          {
-            textDocument: {
-              uri: pathToFileURL(options.renameMap.callerFile).href,
-              version: 1,
-            },
-            edits: [
-              {
-                range: {
-                  start: { line: 0, character: 5 },
-                  end: { line: 0, character: 5 + options.renameMap.oldLen },
-                },
-                newText: options.renameMap.lineTextReplacement,
-              },
-            ],
-          },
-        ],
-      };
     },
     async shutdown() {},
   };
@@ -238,7 +215,7 @@ def compute_price(items, opts={}):
     }
   });
 
-  it('detects Python structure signals and applies lossless LSP renames & incremental lock-rules', async () => {
+  it('detects Python structure signals and previews incremental lock-rules', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hygiene-py-str-'));
     try {
       const srcDir = path.join(tmpDir, 'src');
@@ -288,14 +265,7 @@ def compute_price(items, opts={}):
       const adapter = createPythonAdapter({
         rootDir: tmpDir,
         enableExternalClis: false,
-        createLspClient: () =>
-          createMockPythonLsp({
-            renameMap: {
-              callerFile: path.join(srcDir, 'caller.py'),
-              oldLen: 'misc_helper'.length,
-              lineTextReplacement: 'invoice_formatter',
-            },
-          }),
+        createLspClient: createMockPythonLsp,
       });
 
       const callers = await getPythonSymbolCallers(
@@ -313,42 +283,6 @@ def compute_price(items, opts={}):
         adapters: [adapter],
       });
       expect(packReport.findings.length).toBeGreaterThanOrEqual(3);
-
-      const applyRes = await applyPythonDeterministicFix(
-        tmpDir,
-        [
-          {
-            id: 'py-ren-1',
-            language: 'python',
-            pack: 'structure',
-            scope: 'file',
-            ruleId: 'ls-lint-naming',
-            targets: [
-              { filePath: 'src/misc_helper.py' },
-              { filePath: 'src/invoice_formatter.py' },
-            ],
-            evidence: { staticSignals: ['ls-lint'] },
-            tier: 'A',
-            proposedAction: 'RENAME_TO_DOMAIN',
-            confidence: 'high',
-            autofixable: true,
-          },
-        ],
-        () =>
-          createMockPythonLsp({
-            renameMap: {
-              callerFile: path.join(srcDir, 'caller.py'),
-              oldLen: 'misc_helper'.length,
-              lineTextReplacement: 'invoice_formatter',
-            },
-          }),
-      );
-      expect(applyRes.appliedIds).toEqual(['py-ren-1']);
-      expect(fs.existsSync(path.join(srcDir, 'misc_helper.py'))).toBe(false);
-      expect(fs.existsSync(path.join(srcDir, 'invoice_formatter.py'))).toBe(true);
-      expect(fs.readFileSync(path.join(srcDir, 'caller.py'), 'utf8')).toContain(
-        'from invoice_formatter import do_work',
-      );
 
       // Incremental + idempotent lock-rules merge
       fs.writeFileSync(
@@ -379,7 +313,7 @@ def compute_price(items, opts={}):
         'pyproject.toml',
         'tach.toml',
       ]);
-      applyRulePatches(tmpDir, patches1);
+      for (const patch of patches1) fs.writeFileSync(path.join(tmpDir, patch.targetFile), patch.content);
       const pyproj1 = fs.readFileSync(path.join(tmpDir, 'pyproject.toml'), 'utf8');
       expect(pyproj1).toContain('[project]');
       expect(pyproj1).toContain('[tool.ruff.lint]');
@@ -403,7 +337,7 @@ def compute_price(items, opts={}):
         ],
         tmpDir,
       );
-      applyRulePatches(tmpDir, patches2);
+      for (const patch of patches2) fs.writeFileSync(path.join(tmpDir, patch.targetFile), patch.content);
       expect(fs.readFileSync(path.join(tmpDir, 'pyproject.toml'), 'utf8')).toBe(pyproj1);
 
       // Sidecar fallback when pyproject.toml has unmanaged [tool.ruff.lint]
@@ -438,7 +372,7 @@ def compute_price(items, opts={}):
     }
   });
 
-  it('opens potential importers before asking a language server for edits and references', async () => {
+  it('opens potential importers before asking a language server for references', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-import-'));
     try {
       const caller = path.join(root, 'caller.py');
@@ -448,48 +382,15 @@ def compute_price(items, opts={}):
       const factory = () => ({
         ...createMockPythonLsp(),
         openDocument(file: string) { opened.add(file); },
-        async willRenameFiles() {
-          if (!opened.has(caller)) return null;
-          return { changes: { [pathToFileURL(caller).href]: [{
-            range: { start: { line: 0, character: 5 }, end: { line: 0, character: 11 } },
-            newText: 'dest',
-          }] } };
-        },
       });
       await getPythonSymbolCallers(root, 'source.py', 'hello', [], factory);
       expect(opened.has(caller)).toBe(true);
-      opened.clear();
-      await applyPythonDeterministicFix(root, [{
-        id: 'r', ruleId: 'rename', language: 'python', pack: 'structure', scope: 'file',
-        proposedAction: 'RENAME_TO_DOMAIN', confidence: 'high', autofixable: true,
-        evidence: { staticSignals: [] }, targets: [{ filePath: 'source.py' }, { filePath: 'dest.py' }],
-      }], factory);
-      expect(fs.readFileSync(caller, 'utf8')).toContain('from dest import hello');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
-  it('preserves both files when a rename target exists and LSP returns null', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rename-'));
-    try {
-      const targets = ['source.py', 'dest.py'].map((filePath) => ({ filePath }));
-      for (const { filePath } of targets) fs.writeFileSync(path.join(root, filePath), filePath);
-      const result = await applyPythonDeterministicFix(root, [{
-        id: 'rename', language: 'python', pack: 'structure', scope: 'file', ruleId: 'rename',
-        targets, evidence: { staticSignals: [] }, confidence: 'high',
-        proposedAction: 'RENAME_TO_DOMAIN', autofixable: true,
-      }], () => createMockPythonLsp());
-      expect(result).toMatchObject({ skippedIds: ['rename'], appliedIds: [], modifiedFiles: [] });
-      for (const { filePath } of targets) {
-        expect(fs.readFileSync(path.join(root, filePath), 'utf8')).toBe(filePath);
-      }
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it('applies only the approved Ruff edit and skips stale or missing edits', async () => {
+  it('previews only the selected Ruff edit and rejects stale or missing edits', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fix-'));
     const file = path.join(root, 'a.py');
     try {
@@ -502,15 +403,10 @@ def compute_price(items, opts={}):
         }] },
       }))));
       expect(findings[0]!.id).not.toBe(findings[1]!.id);
-      const result = await applyPythonDeterministicFix(root, [findings[1]!]);
-      expect(result).toMatchObject({ appliedIds: [findings[1]!.id], modifiedFiles: ['a.py'] });
-      expect(fs.readFileSync(file, 'utf8')).toBe('import os\n');
-      const stale = await applyPythonDeterministicFix(root, [
-        findings[0]!, { ...findings[1]!, fix: undefined },
-      ]);
-      expect(stale.appliedIds).toEqual([]);
-      expect(stale.skippedIds).toHaveLength(2);
-      expect(stale.modifiedFiles).toEqual([]);
+      const updated = previewSourceFixes(source, [findings[1]!]);
+      expect(updated).toBe('import os\n');
+      expect(() => previewSourceFixes(updated, [findings[0]!])).toThrow('Stale');
+      expect(() => previewSourceFixes(source, [{ ...findings[1]!, fix: undefined }])).toThrow();
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -529,12 +425,8 @@ def compute_price(items, opts={}):
         }] },
       }))));
       expect(arbitrateFindings(findings, DEFAULT_HYGIENE_CONFIG).findings).toHaveLength(2);
-      const partial = await applyPythonDeterministicFix(root, [findings[0]!]);
-      expect(partial.skippedIds).toEqual([findings[0]!.id]);
-      expect(fs.readFileSync(file, 'utf8')).toBe(source);
-      const all = await applyPythonDeterministicFix(root, findings);
-      expect(all.appliedIds).toEqual(findings.map((f) => f.id));
-      expect(fs.readFileSync(file, 'utf8')).toBe('');
+      expect(() => previewSourceFixes(source, [findings[0]!])).toThrow('shared');
+      expect(previewSourceFixes(source, findings)).toBe('');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -552,9 +444,7 @@ def compute_price(items, opts={}):
         }] },
       }]));
       fs.writeFileSync(file, lines.join(b));
-      const result = await applyPythonDeterministicFix(root, findings);
-      expect(result.appliedIds).toEqual([findings[0]!.id]);
-      expect(fs.readFileSync(file, 'utf8')).toBe(['import os', 'print(os.name)', ''].join(b));
+      expect(previewSourceFixes(lines.join(b), findings)).toBe(['import os', 'print(os.name)', ''].join(b));
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

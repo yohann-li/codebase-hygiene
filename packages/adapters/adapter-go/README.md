@@ -8,6 +8,6 @@ Make these executables available on `PATH` for additional checks.
 
 - The control-flow scan runs `go vet` and `golangci-lint`.
 - The structure scan uses `golangci-lint` and `deadcode`. Both tools expect a `go.mod` in the target root.
-- `gopls` supports caller tracing and symbol renames.
+- `gopls` supports caller tracing. If unavailable, caller queries can return textual matches.
 
-See the [CLI quickstart](../../../README.md#quickstart) to run a scan.
+See the [CLI quickstart](../../../README.md#build-from-source) to run a scan.

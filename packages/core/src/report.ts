@@ -90,14 +90,14 @@ export function renderMarkdownReport(report: ScanReport): string {
     return lines.join('\n');
   }
 
-  lines.push('| ID | Tier | Action | Confidence | Autofix | Target | Signals |');
+  lines.push('| ID | Tier | Suggested action | Confidence | Autofix | Target | Evidence |');
   lines.push('| --- | --- | --- | --- | --- | --- | --- |');
   for (const finding of report.findings) {
-    const primary = finding.targets[0];
-    const location = primary
-      ? `${primary.filePath}${primary.startLine ? `:${primary.startLine}` : ''}${primary.symbol ? ` (${primary.symbol})` : ''}`
-      : 'n/a';
-    const signals = finding.evidence.staticSignals.slice(0, 2).join('; ');
+    const location = finding.targets.map((target) =>
+      target.filePath + (target.startLine ? ':' + target.startLine : '') +
+      (target.symbol ? ' (' + target.symbol + ')' : ''),
+    ).join(', ');
+    const signals = finding.evidence.staticSignals.join('; ');
     lines.push(
       `| \`${finding.id}\` | ${finding.tier ?? '-'} | \`${finding.proposedAction ?? '-'}\` | ${finding.confidence} | ${finding.autofixable ? 'yes' : 'no'} | \`${location}\` | ${signals.replace(/\|/g, '\\|')} |`,
     );

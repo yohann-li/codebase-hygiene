@@ -13,45 +13,6 @@ const CONFIDENCE_RANK: Record<Confidence, number> = {
   low: 2,
 };
 
-const ACTION_PRIORITY: Record<string, number> = {
-  DELETE: 0,
-  PROPAGATE_ERROR: 1,
-  HOIST_TO_BOUNDARY: 2,
-  MODEL_AS_DATA: 3,
-  CONSOLIDATE_POLY: 4,
-  QUARANTINE_ACL: 5,
-  EXPLICIT_DEGRADE: 6,
-  OBSERVE_FIRST: 7,
-  FLATTEN_ONLY: 8,
-  ENCAPSULATE_BOUNDARY: 0,
-  DISSOLVE_DUMPING_GROUND: 1,
-  CO_LOCATE_BY_CHANGE: 2,
-  SPLIT_BY_COHESION: 3,
-  MERGE_SHALLOW_FILES: 4,
-  RENAME_TO_DOMAIN: 5,
-};
-
-function getSpanKey(finding: Finding): string {
-  const primary = finding.targets[0];
-  if (!primary) {
-    return `${finding.pack}:${finding.id}`;
-  }
-  const linePart = primary.startLine !== undefined ? `:${primary.startLine}` : '';
-  const symbolPart = primary.symbol ? `:${primary.symbol}` : '';
-  return `${finding.pack}:${primary.filePath}${linePart}${symbolPart}`;
-}
-
-function getPriorityScore(finding: Finding): number {
-  if (finding.autofixable && finding.proposedAction === 'DELETE') {
-    return -100;
-  }
-  const autofixBonus = finding.autofixable ? -20 : 0;
-  const actionRank = finding.proposedAction
-    ? (ACTION_PRIORITY[finding.proposedAction] ?? 50)
-    : 50;
-  return autofixBonus + actionRank;
-}
-
 function hasRuleOfThreeEvidence(finding: Finding): boolean {
   for (const signal of finding.evidence.staticSignals) {
     const match = signal.match(/axis-occurrences\s*[:=]\s*(\d+)/i);
@@ -111,38 +72,14 @@ export function arbitrateFindings(
     filtered.push(finding);
   }
 
-  // Deduplicate overlapping findings on the same pack + primary target span
-  const bySpan = new Map<string, Finding>();
-  let droppedCount = findings.length - filtered.length;
-
+  const unique = new Map<string, Finding>();
   for (const finding of filtered) {
-    const key = getSpanKey(finding);
-    const existing = bySpan.get(key);
-    if (!existing) {
-      bySpan.set(key, finding);
-      continue;
-    }
-
-    // Multiple lint diagnostics can have independent edits on the same line.
-    if (existing.fix && finding.fix && existing.id !== finding.id) {
-      bySpan.set(`${key}:${finding.id}`, finding);
-      continue;
-    }
-
-    droppedCount += 1;
-    if (getPriorityScore(finding) < getPriorityScore(existing)) {
-      droppedReasons.push(
-        `Deduplicated ${existing.id} (${existing.ruleId}) in favor of ${finding.id} (${finding.ruleId}) at ${key}.`,
-      );
-      bySpan.set(key, finding);
-    } else {
-      droppedReasons.push(
-        `Deduplicated ${finding.id} (${finding.ruleId}) in favor of ${existing.id} (${existing.ruleId}) at ${key}.`,
-      );
-    }
+    const key = JSON.stringify(finding);
+    if (unique.has(key)) droppedReasons.push(`Duplicate diagnostic ${finding.id}.`);
+    else unique.set(key, finding);
   }
 
-  const sorted = Array.from(bySpan.values()).sort((a, b) => {
+  const sorted = Array.from(unique.values()).sort((a, b) => {
     const tierA = a.tier ? TIER_RANK[a.tier] : 3;
     const tierB = b.tier ? TIER_RANK[b.tier] : 3;
     if (tierA !== tierB) return tierA - tierB;
@@ -160,12 +97,13 @@ export function arbitrateFindings(
     const fileB = b.targets[0]?.filePath ?? '';
     if (fileA !== fileB) return fileA.localeCompare(fileB);
 
-    return (a.targets[0]?.startLine ?? 0) - (b.targets[0]?.startLine ?? 0);
+    return (a.targets[0]?.startLine ?? 0) - (b.targets[0]?.startLine ?? 0)
+      || a.id.localeCompare(b.id);
   });
 
   return {
     findings: sorted,
-    droppedCount,
+    droppedCount: findings.length - sorted.length,
     droppedReasons,
   };
 }

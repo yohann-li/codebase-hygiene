@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
-  ApplyResult,
   CallerSlice,
   Finding,
   LanguageAdapter,
@@ -16,7 +15,6 @@ import {
 import { generateTsLockRulesPatch } from './lock-rules.js';
 import {
   analyzeTsStructureSignals,
-  applyTsDeterministicFix,
   getTsSymbolCallers,
 } from './ts-morph-analyzer.js';
 
@@ -120,13 +118,6 @@ export class TypeScriptAdapter implements LanguageAdapter {
       symbol,
       this.entryBoundaries,
     );
-  }
-
-  async applyDeterministicFix(
-    findings: Finding[],
-    rootDir?: string,
-  ): Promise<ApplyResult> {
-    return applyTsDeterministicFix(rootDir ?? this.defaultRootDir, findings);
   }
 
   async generateLockRulesPatch(
