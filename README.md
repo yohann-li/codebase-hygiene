@@ -4,15 +4,15 @@ Six independent Agent Skills for deciding where to review code, investigating be
 
 ## Install
 
-Copy one or more complete directories from [skills](skills/) into the skills directory supported by your host. Keep the directory names and references intact. For example, in a local checkout with Codex skills under your home directory, install a single skill with PowerShell:
+From the root of this checkout, install all six skills for your Codex user with npx. No plugin or build is required.
 
 ```powershell
-$destination = Join-Path $HOME '.agents/skills'
-New-Item -ItemType Directory -Force -Path $destination | Out-Null
-Copy-Item -LiteralPath ./skills/hygiene-hotspots -Destination $destination -Recurse
+npx skills add ./skills -a codex -g --skill '*' -y
 ```
 
-Start a fresh session and check that the skill is discoverable. To try a skill without installing it, ask your agent to read its SKILL.md and follow it. No build or package installation is required. See [migration notes](docs/migration.md) before upgrading an existing installation.
+Replace `'*'` with a single name such as `hygiene-hotspots` for a selective install. This copies the selected directories to `~/.agents/skills/`. Repeat after updating the checkout. Start a fresh session and check that each selected name appears once. For manual use, point your agent at a complete [skill directory](skills/) and its SKILL.md.
+
+When upgrading, uninstall the old plugin and remove its marketplace first. The standalone skills do not provide the old scanner, report format, automated gates or repairs. Keep mandatory checks in the target project's tests, linters and merge policies.
 
 ## Choose a skill
 

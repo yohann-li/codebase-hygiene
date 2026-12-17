@@ -1,6 +1,6 @@
 ---
 name: hygiene-control-flow
-description: Assess the safety of removing guards, consolidating decisions, simplifying nested branches or changing fallback and error handling in a specific flow.
+description: Assess whether it is safe to remove guards, consolidate decisions, simplify branches or change fallback and error handling in a specific flow. Exclude requests solely for counts or percentages.
 ---
 
 # Control flow

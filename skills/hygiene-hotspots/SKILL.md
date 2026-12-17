@@ -1,6 +1,6 @@
 ---
 name: hygiene-hotspots
-description: Prioritize files and functions for maintenance review or measure code hotspots such as branch density, duplication, dependency concentration and change frequency. Use for repository triage or targeted code statistics.
+description: Measure code statistics, including if/else counts, percentages of code lines, duplication, dependencies and change frequency. Use for specific numeric questions or prioritizing files and functions for review.
 ---
 
 # Code hotspots
