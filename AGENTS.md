@@ -1,37 +1,17 @@
-# Repository Guidelines
+# Repository guidelines
 
-## Backward Compatibility
+This repository publishes six standalone Markdown skills in skills/. Maintain judgment criteria, examples and evaluation cases here. The host agent selects tools and performs any one-off computation. Keep package manifests, runtimes, analyzers, generated reports and executable wrappers out of the distribution.
 
-Do not treat backward compatibility as a design constraint. When replacing an interface, configuration format, or behavior, remove the superseded implementation and update all in-repository callers, tests, examples, and documentation in the same change. Do not add or retain aliases, compatibility shims, dual paths, or fallbacks solely to support legacy usage. Document breaking changes and the current usage.
+## Editing skills
 
-## Project Structure
+- Use lowercase kebab-case directory names. Start each SKILL.md with YAML name matching the directory and a concise description that distinguishes its trigger from neighboring skills.
+- Keep essential instructions self-contained. Use a flat references/ directory for optional material. Link every reference once from the entry point with a relative link. Do not require another skill or a particular analysis tool.
+- Preserve read-only assessments, explicit edit boundaries and disclosure of uncertainty. Use concrete counterexamples. Avoid prescribing a tool sequence or a numerical threshold without justification.
+- Replace superseded behavior directly. Update all affected prompts, examples, evaluation expectations and documentation together. Never add compatibility aliases or parallel copies.
+- Use UTF-8, LF, two-space indentation and a final newline. Keep public instructions in English.
 
-This pnpm workspace exposes the hygiene engine through the read-only `apps/cli` CLI, standalone `packages/skills` guidance, and the separate `apps/ci` automation entry. Each app and library keeps TypeScript sources in `src/` and compiled output in `dist/`.
+## Verification
 
-- `packages/core` defines `Finding`, `LanguageAdapter`, configuration, and reporting.
-- `packages/adapters/adapter-{ts,python,go}` contain language-specific analysis and YAML rules under `rules/`. Put reusable analysis in `packages/shared-analyzers`.
-- `packages/pack-control-flow` and `packages/pack-structure` combine adapter findings. Both `apps/cli` and `apps/ci` use `packages/tools` in process.
-- Keep orchestration and trusted JSON policy in `apps/ci`. Only CI uses `packages/verifier` for deterministic repairs in Git worktrees. Keep model orchestration in the host. Coding agents choose how to use the CLI and skills independently.
+Follow [evals/README.md](evals/README.md). Inspect frontmatter and links, test the changed skill alone and check neighboring task selection with all six present. Keep answer keys outside trial projects. Run edit tasks only on a disposable copy. Report observed results, limitations and any skipped checks. Never count a prompt or an unexecuted scenario as a pass.
 
-## Build, Test, and Run
-
-Use Node.js 22 or newer and pnpm 10. The root manifest pins pnpm 10.34.10. Run these commands from the repository root.
-
-- `pnpm install` installs workspace dependencies.
-- `pnpm build` compiles all packages and apps.
-- `pnpm typecheck` checks TypeScript without emitting files.
-- `pnpm test` runs Vitest once after a build. Use `pnpm test:watch` during development.
-- `node apps/cli/dist/index.js scan --pack control-flow --cwd .` scans this checkout after a build.
-- `node apps/ci/dist/index.js audit --cwd .` produces JSON evidence. See `examples/ci.md` for gates and authorized repairs.
-
-## Coding Style and Naming
-
-Follow `.editorconfig` for two-space indentation, UTF-8, LF endings, and a final newline. Use strict TypeScript with NodeNext modules, single quotes, and semicolons. Include `.js` in relative imports and use `@hygiene/*` for workspace imports. Use kebab-case filenames, camelCase functions, and PascalCase types.
-
-## Testing Guidelines
-
-Place Vitest suites in the owning module’s `src/__tests__/<name>.test.ts`. Run a focused suite with `pnpm exec vitest run packages/core/src/__tests__/core.test.ts`. For rule changes, cover both a triggering example and a similar case that should pass. Use temporary directories for filesystem fixtures. Vitest has no configured coverage threshold.
-
-## Commits and Pull Requests
-
-Follow the history’s short, imperative subjects, such as `feat: add Go caller tracing` or `docs: update CLI usage`. In PRs, describe the behavior change, link related issues when applicable, and report build, typecheck, and test results. For scanner changes, include sample findings before and after the change.
+Use short imperative commit subjects. For behavior changes include a triggering example and a similar case that should pass.
