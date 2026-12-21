@@ -10,22 +10,28 @@ From the root of this checkout, install all six skills for your Codex user with 
 npx skills add ./skills -a codex -g --skill '*' -y
 ```
 
-Replace `'*'` with a single name such as `hygiene-hotspots` for a selective install. This copies the selected directories to `~/.agents/skills/`. Repeat after updating the checkout. Start a fresh session and check that each selected name appears once. For manual use, point your agent at a complete [skill directory](skills/) and its SKILL.md.
+Replace `'*'` with a single name such as `hygiene-metrics-triage` for a selective install. This copies the selected directories to `~/.agents/skills/`. Repeat after updating the checkout. Start a fresh session and check that each selected name appears once. For manual use, point your agent at a complete [skill directory](skills/) and its SKILL.md.
 
-When upgrading, uninstall the old plugin and remove its marketplace first. The standalone skills do not provide the old scanner, report format, automated gates or repairs. Keep mandatory checks in the target project's tests, linters and merge policies.
+Remove superseded skill directories before installing. An extra entry can compete with the intended skill. Keep mandatory checks in the target project's tests, linters and merge policies.
 
 ## Choose a skill
 
 | Skill | Try asking |
 | --- | --- |
-| [hygiene-hotspots](skills/hygiene-hotspots/SKILL.md) | Where should I start reviewing src? Show the measurements, sampling and limitations. |
-| [hygiene-control-flow](skills/hygiene-control-flow/SKILL.md) | Can these repeated mode checks share a decision across the callback? |
-| [hygiene-structure](skills/hygiene-structure/SKILL.md) | Should the payment adapter move into its only caller? Check the contract. |
-| [hygiene-audit](skills/hygiene-audit/SKILL.md) | Audit the existing checkout flow for hidden failures. Separate valid recovery. |
-| [hygiene-review](skills/hygiene-review/SKILL.md) | Review my staged changes for newly introduced regressions. |
-| [hygiene-refactor](skills/hygiene-refactor/SKILL.md) | Preview removing the redundant branch in receipt.py. Do not edit yet. |
+| [hygiene-metrics-triage](skills/hygiene-metrics-triage/SKILL.md) | What percentage of code lines contain if or else? Give only the measurement. |
+| [hygiene-decision-safety](skills/hygiene-decision-safety/SKILL.md) | Can we reuse the decision across this callback? Which inputs would change the first error or event count? |
+| [hygiene-module-ownership](skills/hygiene-module-ownership/SKILL.md) | Should the payment adapter move into its only caller? Check the contract. |
+| [hygiene-risk-audit](skills/hygiene-risk-audit/SKILL.md) | Where is checkout most at risk, and which failures can you confirm in the current code? |
+| [hygiene-diff-review](skills/hygiene-diff-review/SKILL.md) | Review my staged changes for newly introduced regressions. |
+| [hygiene-refactor-proposals](skills/hygiene-refactor-proposals/SKILL.md) | Show a proposed diff to simplify this dispatch. Leave files untouched. |
 
-For a narrow question start directly with the relevant skill. For a broad investigation you can feed selected hotspots into a focused review. Each skill works on its own. The agent should disclose missing tools, unverified assumptions and incomplete coverage. Only refactoring with the required authorization changes target files.
+Choose by the requested result. Metrics triage compares groups and identifies where to investigate first. Risk audit verifies existing problems. Diff review attributes failures to a specific change. Decision safety checks whether a condition or cache remains valid across a state change. Use refactor proposals to evaluate a replacement or preview a patch without applying it. Module ownership evaluates moves and dependency boundaries. Each skill works on its own. The agent should disclose missing tools, unverified assumptions and incomplete coverage. Only refactoring with the required authorization changes target files.
+
+For overlapping requests, state the decision you need. “Does this cached result stay valid after the account changes?” asks about a specific check. “Should we adopt this replacement and what would it save?” asks for a proposal assessment. “Which failure did the latest commit introduce?” asks for attribution.
+
+## Design and trials
+
+The [design plan](docs/exploration-first-design.md) tracks the five phases. The [Phase 5 release checks](docs/phase-5-release.md) verified independent and combined installations on Windows, all six examples above and the contents of a local Git archive. The [follow-up](docs/phase-5-follow-up.md) verified the two evidence fixes in three runs each. The [full revalidation](docs/phase-5-revalidation.md) placed release on hold after an unsupported verification claim in a blind audit. The [audit evidence retest](docs/audit-evidence-follow-up.md) closed that issue for the revised audit skill. The [routing comparison](docs/routing-follow-up.md) found better adapter selection and remaining overlap on reuse and simplification requests. Desktop auto-invocation remains unverified.
 
 ## Evaluate
 

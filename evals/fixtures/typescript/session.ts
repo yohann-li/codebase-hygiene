@@ -15,3 +15,14 @@ export function unknown(state: { mode: string }, update: () => void) {
   update();
   return start + (state.mode === 'pro' ? 8 : 4);
 }
+
+export function first(mode: string) {
+  const state = { mode };
+  return unknown(state, () => mode.toUpperCase());
+}
+
+export function second(mode: string) {
+  const state = { mode };
+  const alias = state;
+  return unknown(state, () => { alias.mode = 'pro'; });
+}

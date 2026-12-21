@@ -1,9 +1,11 @@
 ---
-name: hygiene-structure
-description: Evaluate module ownership, cohesion, coupling, boundary violations and proposed file moves. Use to decide whether to split, merge, rename or retain code.
+name: hygiene-module-ownership
+description: Decide where code belongs. Use for module boundaries, dependency direction, or whether to move, merge, split or retain an adapter or wrapper, even with one caller. Check which contract the boundary protects.
 ---
 
-# Structure
+# Module ownership and boundaries
+
+For a proposed move, compare what the caller would need to know before and after. A single caller can absorb a pure forwarding function, while inlining a provider adapter may spread error translation into business logic.
 
 Identify the responsibility a module hides, who uses it and which changes force coordination. Trace public entry points, imports and actual references. Inspect representative commits if history exists. Separate functional changes from formatting, generated code and bulk moves. If history is sparse or imports are dynamic, describe the uncertainty.
 

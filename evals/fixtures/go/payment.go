@@ -11,3 +11,7 @@ func charge(call func() error) error {
   }
   return nil
 }
+
+func deliver(send func() error) error {
+  return send()
+}

@@ -1,0 +1,5 @@
+station,category,jobs,mispacked
+East,standard,4,0
+East,fragile,10,6
+West,standard,12,2
+West,fragile,3,2

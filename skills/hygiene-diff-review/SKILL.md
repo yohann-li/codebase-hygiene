@@ -1,11 +1,11 @@
 ---
-name: hygiene-review
-description: Review a Git diff, staged changes or a pull request for regressions introduced by that change. Use when the user wants read-only feedback on changed behavior or dependencies.
+name: hygiene-diff-review
+description: Identify failures introduced by a change. Use for staged or unstaged changes, commits, pull requests and comparisons between revisions where the user needs attribution to the change.
 ---
 
-# Review a change
+# Regression review
 
-Keep the checkout read-only. Do not switch branches, stage files or reset user work. No scan report or companion skill is required.
+Establish which revision is the baseline and which change is under review. Two alternative implementations alone do not establish that a change shipped. Keep the checkout read-only. Do not switch branches, stage files or reset user work. No scan report or companion skill is required.
 
 ## Establish the comparison
 

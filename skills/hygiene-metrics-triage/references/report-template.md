@@ -10,6 +10,10 @@ Use the user's requested format. Omit sections that do not apply.
 | --- | --- | --- |
 | File, line and symbol | Counts, denominators and units | Peer group, selection rule and relevant caveat |
 
+For a suspected trigger, make the comparison concrete. For example, a parser dropped the last field in a quoted row but retained it in an otherwise identical unquoted row. Comparing two parsers on the quoted row alone leaves the effect of quoting unresolved.
+
 **Limits** — Separate unmeasured items from measured zeroes. Note any unresolved paths, shallow history, missing tools or unverified assumptions and their effect. Stop here for statistics-only requests.
 
-**Review outcomes** — Separate confirmed issues, justified behavior and open questions. For confirmed problems give the trigger, source evidence, consequence, smallest useful change and verification. For retained behavior explain the invariant at risk. For uncertainty identify the evidence needed to decide. Avoid repeating the same cause under multiple metrics.
+**Next investigation questions** — For a ranking, identify the evidence that would distinguish a real maintenance burden from a legitimate pattern. For example, check whether the same policy drove both edits or a formatter touched both files.
+
+**Incidental findings** — Briefly report a problem already demonstrated during ranking with its trigger, evidence and consequence. Leave a full inventory and repair plan outside a prioritization request.

@@ -1,0 +1,11 @@
+channel,payment,attempt
+web,W1,1
+mobile,M1,1
+web,W2,1
+mobile,M2,1
+web,W1,2
+mobile,M1,2
+web,W3,1
+mobile,M3,1
+web,W1,3
+mobile,M1,3
