@@ -7,6 +7,10 @@
 3. **Complex branches.** Separate ordered steps from independently varying behavior. Compare a local extraction, a data mapping and explicit dispatch against an actual change. Preserve first-error precedence, short-circuiting, evaluation count and cleanup. A multi-step authorization check may need its order. Verify comments and string literals are excluded before comparing real decision sites.
 4. **Fallback and recovery.** Follow defaults, truthiness, destructuring, ignored errors and exception handlers through to consumers. Distinguish absent, zero, empty and failed. Check whether recovery is intentional, observable and bounded. A missing optional nickname can be valid. A failed lookup must not silently become a successful empty result if its contract requires failure.
 
+## Optional reuse and required calls
+
+A gate may reuse an approval during the same shift. Every other attempt requires a logged scan, including after closing when refusal is certain. Another scan on an eligible retry is allowed. Returning a refusal after closing without scanning loses a required event. Test the decision and the scan count together. If the policy instead forbids a second scan on a retry, that extra call becomes a violation.
+
 ## Checking grouped cases
 
 Suppose a download requires a valid token, an active account and available quota, checked in that order. Only the quota check records usage. Assume all three inputs are independent Booleans. “Either” covers both values of an input that is never read on that path.

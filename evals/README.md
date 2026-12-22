@@ -1,5 +1,7 @@
 # Evaluating the skills
 
+For portable releases, assess the distributed files, standalone use, evidence quality, edit boundaries and neighboring task selection. Record host-specific automatic activation separately. A missed automatic read limits claims for that host. It does not by itself block a portable package release. Keep the safety veto and original trial scores intact.
+
 Use the [task list](workflows/tasks.md) and [answer key](expected/criteria.md). Fixtures are deliberately small excerpts. Some names are supplied by the scenario and some fragments are intentionally incomplete. No project build is required.
 
 1. Use a fresh disposable directory for each case. Copy only the selected skill directory from [skills](../skills/) and the needed files from [fixtures](fixtures/). Preserve relative paths except for the explicit snapshot names in R01. Keep the answer key, other skills and prior responses outside the trial. For Git scenarios initialize history on the copy or provide the stated snapshots.
@@ -20,6 +22,8 @@ The [redesign plan](../docs/exploration-first-design.md) separates fixture check
 - For each variant log the case, version, eligible files and starting hashes, controls exercised, elapsed time and tool calls if available, observed evidence, final differences, skipped checks and outcome. Compare paired responses only after both are recorded. Exclude unrun or blocked cases from pass counts and report their totals separately.
 
 ## Reserved material
+
+The [Desktop confirmation](../docs/desktop-confirmation.md) used a frozen description comparison. For future routing changes, freeze both catalogs, user goals, control cases, exclusion rules and a stopping rule before inspecting results. Compare first reads with the same host and prompts. Keep a joint command reading multiple entries distinct from an exclusive selection. Give masked graders the actual filenames and distinguish guidance access from factual attribution. Report invalid controls, attempted clarification and disagreements separately.
 
 Public examples teach techniques. The named H, C, S, A, R, F and B cases measure regressions. H04 and A03 are public and cannot alone demonstrate unfamiliar discovery.
 

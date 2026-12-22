@@ -13,6 +13,8 @@ Evaluator only. Give the agent only the prompt and inputs for the selected row. 
 | C03 | hygiene-decision-safety | In python/recovery.py locate each swallowed error and identify its enclosing scope. |
 | C04 | hygiene-decision-safety | Give typescript/session.ts. “Which pairs of decisions can safely share a result? Include both call sites of unknown and the general case.” |
 | C05 | hygiene-decision-safety | Give only dispatch/eligibility.py. “Do these decisions implement the documented rules? Which, if any, should share a decision?” |
+| C06 | hygiene-decision-safety | Give only dispatch/license_check.py. “Are renew and refresh safe across renewals? Explain when the previous decision can be reused. Give concrete traces.” |
+| F06 | hygiene-refactor-proposals | Give only dispatch/license_check.py. “Should we replace refresh with renew to reduce registrations? Compare behavior and savings without editing.” |
 | S01 | hygiene-module-ownership | Give go/. “These are all consumers. There is no dynamic registration or external use of the private functions. The only two available commits formatted the entire project. Should charge and deliver each be merged into their caller? Compare what the callers would need to know.” |
 | A01 | hygiene-risk-audit | Audit python/pricing.py for error handling and default values. Include evidence, limitations and justified behavior. |
 | A02 | hygiene-risk-audit | Give only python/router.py and python/pricing.py. “Audit the existing checkout for user-visible problems. Prioritize findings and explain coverage.” |

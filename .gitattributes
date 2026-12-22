@@ -1,1 +1,2 @@
-skills/**/*.md text eol=lf
+*.md text eol=lf
+evals/fixtures/** text eol=lf

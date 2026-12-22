@@ -1,6 +1,6 @@
 # Validate the value and architecture of the hygiene skills
 
-2026-12-18 · [Stage 0 public freeze and isolation results](stage-0-freeze.md) · [Stage 1 paired results](stage-1-comparison.md) · No migration
+2026-12-18 · [Stage 0 public freeze and isolation results](stage-0-freeze.md) · [Stage 1 paired results](stage-1-comparison.md) · [Stage 2 pilot and release limits](stage-2-release.md) · No migration
 
 Keep the six working packages and user installations unchanged. First measure what access to the skills adds over the same agent working unaided. Then test whether agents can find unfamiliar problems when they must choose which evidence to collect. Compare alternative packaging on that benchmark before deciding how many entries to maintain.
 

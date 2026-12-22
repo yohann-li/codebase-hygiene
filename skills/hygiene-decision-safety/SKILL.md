@@ -1,6 +1,6 @@
 ---
 name: hygiene-decision-safety
-description: Check whether a guard, cached result, fallback or evaluation order is safe as inputs and state change. Use for specific questions about repeated checks, invalidation, side effects and first-error precedence.
+description: Judge whether a specific check, cached decision, fallback or evaluation order stays valid across calls, state changes or callbacks. Use when that safety question drives a proposal decision. Account for required effects and first-error precedence.
 ---
 
 # Guard and cache safety
@@ -10,6 +10,8 @@ Trace an actual input from producer to consumer. Identify the contract, which st
 For common cases use [decision criteria and actions](references/directions-and-actions.md). Consult relevant examples for [TypeScript](references/examples-typescript.md), [Python](references/examples-python.md) or [Go](references/examples-go.md). Example libraries and tools are optional.
 
 For cached checks, try two calls on the same instance with different inputs that produce the same key. Equal collection sizes can hide a change of membership. Check a harmless change such as reordering an unordered set as well.
+
+For each reuse rule, compare the required result and the permitted call counts separately. Check both a stable result and a transition whose new result is predictable. If the contract permits reuse, a fresh check can still be correct. Report avoidable work separately. If a call records an event or is mandatory outside the reuse condition, preserve it even when the new answer is certain.
 
 Check a counterexample before recommending any change. A valid optional address for a digital purchase cannot justify defaulting a missing payment amount to zero. A repeated predicate after an asynchronous operation can observe new state. If the evidence is missing, state what to check and withhold unsafe changes.
 

@@ -1,5 +1,17 @@
 # Standalone skill trials
 
+## Stable Agent Skills release
+
+[Version 1.0.0](release-v1.0.0.md) ships the six packages assessed below. Individual host activation is reported separately from package readiness.
+
+## Desktop and blind confirmation · 2026-12-22
+
+The [confirmation report](desktop-confirmation.md) separates eight public probes, four primary blind pairs, two supplemental pairs, and 20 Windows Desktop sessions. Three primary turns were excluded. Natural reads covered five roles.
+
+## Stage 2 pilot · 2026-12-22
+
+The [release candidate report](stage-2-release.md) covers bounded source inspection on three historical defect pairs, a regression in required call counts, isolated edits and Windows packaging. All three catalogs in the primary comparison found the same three target causes. General availability remains open.
+
 ## Architecture Stage 1 · 2026-12-18
 
 The [paired comparison](stage-1-comparison.md) and [public ledger](stage-1-ledger.md) cover 285 public turns and 36 separately frozen development turns. Both catalogs improved seven of 51 common public deliveries over the unaided arm. Neither added keyed discoveries. The fresh pairs exposed a state-reuse regression. Keep the small-project, same-family and tool-exclusion limits with these figures.

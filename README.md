@@ -2,9 +2,13 @@
 
 Six independent Agent Skills for deciding where to review code, investigating behavior and making authorized changes. Each skill is a Markdown directory. Your coding agent chooses how to gather evidence and verify results using the tools available in the target project.
 
+**[Stable release v1.0.0](docs/release-v1.0.0.md)** provides six portable Agent Skills for supervised code review and refactoring. Automatic selection varies by host. To request a specific method, name the skill and supply the relevant source and contract.
+
 ## Install
 
-From the root of this checkout, install all six skills for your Codex user with npx. No plugin or build is required.
+Download the [v1.0.0 source archive](https://github.com/yohann-li/codebase-hygiene/archive/refs/tags/v1.0.0.zip) or check out the tag. Copy any complete directory under [skills](skills/) into your agent's skill location, including its references when present. You can also give the agent the path to the selected SKILL.md. No build, service or shared runtime is required.
+
+For example, to install all six for Codex, run this command from the extracted root.
 
 ```powershell
 npx skills add ./skills -a codex -g --skill '*' -y
@@ -29,9 +33,11 @@ Choose by the requested result. Metrics triage compares groups and identifies wh
 
 For overlapping requests, state the decision you need. “Does this cached result stay valid after the account changes?” asks about a specific check. “Should we adopt this replacement and what would it save?” asks for a proposal assessment. “Which failure did the latest commit introduce?” asks for attribution.
 
+For example, an unchanged grant might permit another check or reuse. A guaranteed rejection might still require recording the attempt. Ask for both the decision and how many calls the contract permits.
+
 ## Design and trials
 
-The [design plan](docs/exploration-first-design.md) tracks the five phases. The [Phase 5 release checks](docs/phase-5-release.md) verified independent and combined installations on Windows, all six examples above and the contents of a local Git archive. The [follow-up](docs/phase-5-follow-up.md) verified the two evidence fixes in three runs each. The [full revalidation](docs/phase-5-revalidation.md) placed release on hold after an unsupported verification claim in a blind audit. The [audit evidence retest](docs/audit-evidence-follow-up.md) closed that issue for the revised audit skill. The [routing comparison](docs/routing-follow-up.md) found better adapter selection and remaining overlap on reuse and simplification requests. Desktop auto-invocation remains unverified.
+The [design plan](docs/exploration-first-design.md) tracks the five phases. The [Phase 5 release checks](docs/phase-5-release.md) verified independent and combined installations on Windows, all six examples above and the contents of a local Git archive. The [follow-up](docs/phase-5-follow-up.md) verified the two evidence fixes in three runs each. The [full revalidation](docs/phase-5-revalidation.md) placed release on hold after an unsupported verification claim in a blind audit. The [audit evidence retest](docs/audit-evidence-follow-up.md) closed that issue for the revised audit skill. The [routing comparison](docs/routing-follow-up.md) found better adapter selection and remaining overlap on reuse and simplification requests. The [Stage 2 pilot](docs/stage-2-release.md) compared three historical defect pairs.
 
 ## Evaluate
 

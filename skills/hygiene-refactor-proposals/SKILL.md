@@ -1,11 +1,13 @@
 ---
 name: hygiene-refactor-proposals
-description: Assess a proposed simplification against the original, draft a patch without applying it, or make an authorized refactor. Use for adoption decisions about a replacement, including requests to compare benefits and behavior without editing.
+description: Compare a proposed implementation with the original for adoption, behavioral equivalence and savings. Use for replacement tradeoffs, patch previews and authorized refactoring. For a narrow question about a particular guard or cache, focus on its validity conditions.
 ---
 
 # Evaluate, preview or apply a refactoring patch
 
 For a supplied replacement, assess whether to adopt it under the original contract. Compare both outputs on the same inputs, including a case where the simplification works. Give a verdict without generating a diff unless the user requests one.
+
+When a replacement skips a call, check the exact conditions that permit omission. A predictable result can still require a recorded check. Where reuse is optional, count a fresh check as a potential cost and verify whether either choice violates the contract.
 
 Start from the user's requested behavior and target, whether given as a location, an example or a prior observation. No saved report or other skill is needed.
 

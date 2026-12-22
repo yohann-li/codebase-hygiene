@@ -14,6 +14,7 @@ These entries specify coverage. The [Phase 5 trial ledger](../docs/phase-5-relea
 | H04 | New, open measurement | Matched groups and a legitimate repeated event. Let the agent choose a comparison. |
 | C04 | Extend in place | Fixed, mutable, unresolved, known pure and alias-writing callback paths |
 | C05 | New | One entitlement across a table and predicate alongside a distinct rule with identical syntax |
+| C06, F06 | Same renewal contract, two user goals | Optional reuse on an unchanged grant and a mandatory registration on predictable denial |
 | S01 | Extend in place | One caller each with and without provider isolation |
 | A02 | New, reuse A01 source | Ordinary failure path versus a larger generated table and valid fallback |
 | A03 | New, public discovery regression | Two producers under one documented consumer contract |
