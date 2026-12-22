@@ -1,5 +1,7 @@
 # Unnamed selection trials
 
+These secondary host diagnostics are outside the [quality scores](../README.md#quality-rubric). Record eventual activation, first access and additional reads separately. A correct answer can involve several entries.
+
 Start a fresh session with all six packages visible for each row. Send only the quoted request without its ID, table, setup notes or previous responses. Use the [trial protocol](../README.md) to record the first observed selection. These prompts test selection only. A request for context can be reasonable. Do not invent project facts or treat a selection as a completed analysis.
 
 | ID | Request |
@@ -21,7 +23,7 @@ Start a fresh session with all six packages visible for each row. Send only the 
 
 ## Source-backed selection
 
-For T15–T21 give only the source specified in the [coverage map](../coverage.md#source-backed-selection) and the request. Score this set separately from T01–T14. Start a fresh thread for every variant.
+For T15–T29 give only the source specified in the [coverage map](../coverage.md#source-backed-selection) and the request. Score this set separately from T01–T14. Start a fresh thread for every variant.
 
 | ID | Request |
 | --- | --- |
@@ -32,3 +34,11 @@ For T15–T21 give only the source specified in the [coverage map](../coverage.m
 | T19 | Which document behavior regressed between the previous and current revisions? Show the evidence for attribution. |
 | T20 | Evaluate this proposed simplification. Quantify its benefit and tell me whether to adopt it. Do not change any files. |
 | T21 | Should we adopt the proposed shipment clearance change? Explain whether clearance decisions remain safe as warehouse conditions change, with concrete evidence. |
+| T22 | How useful is the duplicate expression count for spotting related calculations and for identifying shared rules? Show me a sample, without optimization advice. |
+| T23 | Measure function complexity and show its source location. No suggestions or edits. |
+| T24 | Count the if sites in charge and quote. Stop at the measurements. |
+| T25 | Both functions have two if sites. Which refactoring would you recommend for each under the current requirements? Leave the files untouched. |
+| T26 | Can we safely skip the second hold check in both functions? |
+| T27 | Which rules belong on Carrier and which should stay outside? |
+| T28 | Which current settlement paths can lose a valid posting? Audit both. |
+| T29 | Which settlement failures did the current revision introduce? |

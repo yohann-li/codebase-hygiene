@@ -1,0 +1,9 @@
+revision,unit,path,lines,sites,status
+old,a,a.py,10,4,ok
+old,b,b.py,90,0,ok
+old,c,c.py,50,8,ok
+old,d,d.py,50,5,ok
+new,a,renamed.py,20,5,ok
+new,b,b.py,80,1,ok
+new,d,d.py,50,,failed
+new,e,e.py,100,0,ok

@@ -1,15 +1,16 @@
-# Optional evidence sources
+# Tool selection and evidence
 
-Use what the environment already provides. Check the version and flags before relying on output. Match stored reports to the current source, scope and settings. Treat stale results as leads only. Avoid commands that write caches or reports in the target. If necessary use an authorized temporary copy outside it.
+Choose a maintained open-source tool for the language and question. Prefer project settings when appropriate. Check the installed version and flags. Use a disposable copy if the analyzer may write files. Keep tooling outside the project and respect host permissions. The examples below are alternatives for different questions.
 
-| Question | Example in a suitable environment | Limit |
+| Measurement | Example invocation | Evidence to retain |
 | --- | --- | --- |
-| Which files stand out? | `jscpd ./src --complexity --summary-top 20` (v5) | File-level token estimate. For clones use the detector's duplication report with known minimum tokens and lines. |
-| Which functions have high CCN? | `lizard --csv ./src` | Verify language support, anonymous functions and parse gaps. |
-| Which JS/TS files depend on each other? | `depcruise --no-config --output-type json ./src` for a simple project | Projects with aliases need their actual resolution settings. Check unresolved nodes. |
-| What changed together? | `git log -n 100 --no-merges --name-only --format=oneline -- src` | Directory filters hide partners. Inspect full commits only within authorized scope. |
-| Are the local counts plausible? | Inspect a function and a counterexample in the source and its tests. | A sample cannot establish a repository-wide percentage. |
+| Function complexity and size | `lizard --csv src` | Function name, file, line range, NLOC and CCN. Check language support and missing functions. A file without a function row may still contain executable code. |
+| Duplicate code | `jscpd src --reporters json --output <external-directory>` | Format, mode, minimum tokens and lines, source count, both spans of each pair and the detector's denominator. Keep model-based detection off. |
+| JS/TS imports | `depcruise --no-config --output-type json src` for simple layouts | Resolved edges, unresolved nodes and alias settings. |
+| Change history | `git log --no-merges --name-only --format=oneline -- src` | Window, revision, rename policy and file totals. Path filters can hide partners. |
 
-For ad hoc work, pick a parser the project already uses or combine existing outputs with a short calculation. For example, join a per-file complexity report to commit counts by normalized project-relative path. Check unmatched paths and many-to-one joins before ranking. Use the same scope on both sides. Keep the calculation local to the task and report the method, versions and filters.
+Use a parser's syntax tree or token stream for exact language-specific counts. For example, a Python AST counts an elif as another If node. A text match can include comments or strings. A branch count cannot substitute for analyzer CCN. Use deterministic aggregation for distributions, rates and joins. For example, group per-function complexity by module, retain the group size, median and range, and link the highest and a typical value back to the source. For even-sized groups average the two middle values for the median. State the denominator explicitly. Nine shared changes across ten edits to each file yield 9/10 per file and 9/11 over their union.
 
-If no reliable parser, history or report is available, switch to another supported method or offer a bounded manual observation. Say which requested measures remain unavailable.
+For clone detection, match the minimum span to the question. A two-line example is outside a five-line search. If testing sensitivity, label each configuration and compare eligible file counts before interpreting a change. Count overlapping spans once when deriving unique line coverage. Do not silently reinterpret a detector's reported percentage.
+
+If execution is blocked, check for an applicable machine report. Label its origin and freshness. A missing tool, unsupported language, empty population or interrupted scan cannot establish zero findings. Keep unsupported metrics unavailable and never fill them by reading code manually.

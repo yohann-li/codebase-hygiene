@@ -1,8 +1,29 @@
 # Standalone skill trials
 
+## Proportionate React decisions · 2026-12-22
+
+The [decision and regression report](proportionality.md) compares keeping working code, fixing one detail, rejecting speculative design and accommodating a real requirement. Separate records cover [new blind trials](proportion-blind.md), [patch scope](proportion-patches.md) and [six-skill diagnostics](proportion-host.md).
+
+## Blind checks and historical regression · 2026-12-22
+
+The [regression assessment](historical-regression.md) records the full public baseline, archived inputs and targeted replays. See [blind evidence](blind-evidence.md), [patch verification](historical-patches.md) and [host diagnostics](historical-host.md) for independent trial records. Unsupported execution claims remain a release concern.
+
+## Statistical accuracy and React quality · 2026-12-22
+
+The [quality trials](quality-trials.md) separate accuracy, coverage and reproducibility from React design and verification. All three statistical answers were numerically correct before and after the change. Complete calculation evidence improved from zero to three. The fee pair responded to ownership and the permission case preserved required effects. Three earlier audit versions each failed a repeat or main case by claiming an unsupported run. The final version passed all three source audits and the requested calculation control. These public checks do not establish release readiness. Host diagnostics are reported separately.
+
 ## Stable Agent Skills release
 
 [Version 1.0.0](release-v1.0.0.md) ships the six packages assessed below. Individual host activation is reported separately from package readiness.
+
+## React perspective checks · 2026-12-22
+
+The [independent trials](react-perspective-trials.md) record the baseline, design-selection changes and a focused safety follow-up. All seven explicit candidate answers met the conclusion and evidence criteria. The final unnamed replay reached the intended skill first on five of six prompts and eventually on all six. The following fixture checks were separate from those agent sessions.
+
+- Each package was copied separately. YAML names and descriptions, relative file links and single references to flat reference files were checked. The combined catalog had six distinct descriptions. Each new routing prompt had one key entry.
+- Each task used a disposable directory with its selected package and source. File hashes matched before and after the probes. Python 3.15.1 counted two if sites per function in charges.py. The same source served F08 and F09. Port returned zero, hill returned 21 for three kg, and unknown selectors raised ValueError. Air and rail each called the selected method. No proposed extension was implemented.
+- The release probe observed a hold after refresh, no refresh on an initial hold and release on stable clearance. Booking and dispatch agreed at capacity and one above while changing the city limit changed inspection. The current settlement retried zero where the previous snapshot posted it. Both retried None and posted two.
+- Node 22.23.3 exercised five destination inputs including an empty address, missing fields and an unknown mode. TypeScript 6.0.3 checked the fixture and the job example with strict checking and exact optional properties in a separate temporary directory.
 
 ## Desktop and blind confirmation · 2026-12-22
 

@@ -10,6 +10,22 @@ These entries specify coverage. The [Phase 5 trial ledger](../docs/phase-5-relea
 
 | Case | Treatment | Contrast |
 | --- | --- | --- |
+| H11 | Syntax and ownership | Nested scopes, zero sites and keyword lookalikes |
+| H12 | Revision comparison | Pooled direction reverses on a stable cohort with a rename and a failed observation |
+| H13 | Repeated exports | Successful retries, undefined rates, weighting and percentile rank |
+| F13–F16 | [Change scope](workflows/tasks.md#proportionate-changes) | Keep, change wording locally, decline a registry or support two real callers |
+| F11, F12 | Same code and savings | Shared policy versus independent contracts |
+| C08 | Read effects | Stable answer with a missing event, changed permission and lost exception |
+| A07, A08 | Identity scope and verification | Valid retries versus collisions across orders, source tracing versus requested calculation |
+| F08, F09 | Same selector with two extension requirements | Fixed rates, existing delegation and an open method set |
+| F10 | Type modeling | Validated variants versus untrusted input |
+| C07, S02 | State and ownership | Refresh versus plain read, shared capacity versus independent inspection |
+| A06, R03 | Same zero amount | Current recovery defect versus revision attribution |
+| H09, H10 | Independent dimensions | Rank reversals, equal weights, valid zeros and undefined denominators |
+| H08 | Compare distributions | Equal maxima with different medians and an irrelevant warning count |
+| H07 | Tool evidence | Live analyzer, matching machine output and unavailable measurement |
+| H06 | Standalone metric value | Finding similar calculations versus inferring shared rules |
+| H05, F07 | Statistical baseline and React optimization | Current measurements versus a stale report, with safe and unsafe reductions of equal size |
 | H03 | New, two independent trials | Equal raw co-change under different histories, then the same source without history |
 | H04 | New, open measurement | Matched groups and a legitimate repeated event. Let the agent choose a comparison. |
 | C04 | Extend in place | Fixed, mutable, unresolved, known pure and alias-writing callback paths |
@@ -30,7 +46,7 @@ Keep original trial observations tied to their original fixtures. C04 and S01 no
 
 ## Source-backed selection
 
-These [requests](workflows/routing.md#source-backed-selection) reconstruct exposed Phase 5 situations. Keep the table and the [scoring key](expected/criteria.md#routing-key) outside the project. Use the same setup for isolated checks. For automatic trials make all six packages available without a name in the request.
+These [requests](workflows/routing.md#source-backed-selection) include exposed Phase 5 situations and public regression cases. Score T24–T29 as a separate group. Keep the table and the [scoring key](expected/criteria.md#routing-key) outside the project. Use the same setup for isolated checks. For automatic trials make all six packages available without a name in the request.
 
 | Trial | Only supplied content, relative to fixtures/ |
 | --- | --- |
@@ -41,6 +57,9 @@ These [requests](workflows/routing.md#source-backed-selection) reconstruct expos
 | T19 | Same pair as T18, presented as previous.py and current.py in that order. |
 | T20 | validation/order.py and validation/proposal.md. |
 | T21 | Same as T17, replacing `len(held)` with `frozenset(held)` on the trial copy before recording its hash. |
+| T22 | Only audit/rounding.py. |
+| T23 | Only validation/order.py with a compatible analyzer available. |
+| T24–T29 | T24 and T25 use freight/charges.py. T26 uses freight/release.py. T27 uses freight/depot.py. T28 uses freight/credit.py. T29 uses only the [R03 revision pair](workflows/tasks.md#react-perspective-trials). |
 
 ## Supplementary checks
 
